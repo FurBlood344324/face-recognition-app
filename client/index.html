@@ -1293,11 +1293,13 @@ async function enrollCommit(session){
   }
   const id = {name: session.name, role: session.role, raw: [], templates: [], refused: []};
   kept.forEach((shot, i) => id.raw.push({src: 'kamera ' + (i+1), emb: shot.emb}));
+  const tm = {t0: performance.now()};
   enrollSay('galeriye yazılıyor…');
   await new Promise(r => setTimeout(r, 0));   /* let the message paint before the threshold scan */
   let stats = thresholdAdd(id.raw.map(r => r.emb));
   refusalPass([id], stats.threshold, G.ids);
   stats = thresholdAdd(id.templates);
+  tm.scan = performance.now();
   if(!id.templates.length){
     const why = id.refused.map(r => r.reason === 'own_affinity'
       ? 'kendi yakınlığı ' + fmt(r.own) + ' < 0,30'
@@ -1312,11 +1314,16 @@ async function enrollCommit(session){
   enableTabs();
   renderTables();
   renderPolicy();
+  tm.render = performance.now();
   await saveState();
+  tm.save = performance.now();
+  const timing = 'tarama ' + Math.round(tm.scan - tm.t0) + ' ms · çizim ' + Math.round(tm.render - tm.scan) +
+    ' ms · kayıt ' + Math.round(tm.save - tm.render) + ' ms';
+  console.log('[enroll] ' + timing);
   const poses = kept.map(k => k.pose ? fmt(k.pose.yaw) : '-').join(' / ');
   say(session.name + ' eklendi · ' + id.templates.length + ' şablon · rol ' + ROLE_TR[id.role] +
       ' · N ' + nBefore + ' → ' + G.ids.length + ' · eşik ' + fmt(thrBefore) + ' → ' + fmt(G.threshold) +
-      ' · yaw ' + poses + ' · ' + ((performance.now() - session.started)/1000).toFixed(1) + ' s');
+      ' · yaw ' + poses + ' · ' + ((performance.now() - session.started)/1000).toFixed(1) + ' s · ' + timing);
   enrollSay('"' + session.name + '" galeriye eklendi · ' + id.templates.length + ' şablon' +
             (id.refused.length ? ' · ' + id.refused.length + ' kare reddedildi' : '') +
             ' · kamera açık: başka biri için adını yaz');
