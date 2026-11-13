@@ -5,7 +5,7 @@ on:
   pull_request:
 jobs:
   source:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # 3.8 (the Jetson Python) has no build for newer runners
     strategy:
       matrix:
         python: ["3.8", "3.11"]
@@ -17,7 +17,7 @@ jobs:
       - run: pip install numpy opencv-python-headless
       - run: python -I test_source.py
   shell:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04  # 3.8 (the Jetson Python) has no build for newer runners
     steps:
       - uses: actions/checkout@v4
       - run: for f in deploy.sh run.sh build_engines.sh ds/scripts/*.sh; do bash -n "$f"; done
