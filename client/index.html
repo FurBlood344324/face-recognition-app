@@ -253,7 +253,7 @@ tr.refused td{background:rgba(192,67,42,.06)}
         <button class="btn sig" id="enrollShot" disabled>Kameradan kaydet</button>
         <button class="btn ghost hidden" id="enrollSkip">kalan&#305; atla</button>
         <button class="btn ghost hidden" id="enrollAbort">iptal</button>
-        <span class="note">&ouml;nden &middot; sola &middot; sa&#287;a (+ istersen ba&#351;ka ortam) &middot; hi&ccedil;bir ad&#305;m bitmeden hi&ccedil;bir &#351;ey yaz&#305;lmaz</span>
+        <span class="note">&ouml;nden &middot; sola &middot; sa&#287;a hi&ccedil;bir ad&#305;m bitmeden hi&ccedil;bir &#351;ey yaz&#305;lmaz</span>
       </div>
       <div class="row" id="enrollRow" style="margin-top:10px;align-items:flex-start;gap:14px">
         <video id="enrollVideo" playsinline muted class="hidden"></video>
@@ -787,7 +787,11 @@ function thresholdFrom(lists){
       if(s > maxImp) maxImp = s;
     }
   }
-  const n = lists.length;
+  return thresholdStats(maxImp, pairs, lists.length);
+}
+
+/* the tail of thresholdFrom, shared with thresholdAdd */
+function thresholdStats(maxImp, pairs, n){
   if(pairs === 0){
     return {threshold: 0.36, maxImp: null, pairs: 0, perComparison: null, perVisit: null, margin: 0, fallback: true};
   }
@@ -798,6 +802,27 @@ function thresholdFrom(lists){
   const perComparison = 3 / pairs;
   const perVisit = 1 - Math.pow(1 - perComparison, n);
   return {threshold, maxImp, pairs, perComparison, perVisit, margin, fallback: false, clamped};
+}
+
+/* One more identity on top of the gallery: only the new vectors are compared against the
+   existing ones (O(new x all)), not every pair again (O(all^2) froze the page for minutes on a
+   big gallery, once per call, three calls per enrolment). Falls back to the full scan when the
+   saved stats do not match the current templates. */
+function thresholdAdd(newList){
+  const old = G.ids.map(i => i.templates);
+  let total = 0, own = 0;
+  old.forEach(l => { total += l.length; own += l.length * l.length; });
+  const prev = G.stats;
+  if(!prev || prev.pairs !== (total * total - own) / 2 || (prev.pairs > 0 && prev.maxImp === null)){
+    return thresholdFrom(old.concat([newList]));
+  }
+  let maxImp = prev.maxImp === null ? -1 : prev.maxImp, pairs = prev.pairs;
+  newList.forEach(v => old.forEach(l => l.forEach(w => {
+    const s = dot(v, w);
+    pairs++;
+    if(s > maxImp) maxImp = s;
+  })));
+  return thresholdStats(maxImp, pairs, old.length + 1);
 }
 
 function refusalPass(ids, threshold, existing){
@@ -1028,7 +1053,7 @@ const ENROLL = {
   templates: 4, diversity: 0.95, minFace: 64, minSharp: 6, minScore: 0.60,
   yawFrontal: 0.06, yawDelta: 0.04, yawSeparation: 0.08, maxRoll: 25,
   frontalSpread: 0.07, frontalSpreadLenient: 0.12,
-  borderDelta: 10, role: 'rnd',
+  role: 'rnd',
 };
 /* The frontal step does NOT ask for yaw ~ 0. A real camera reads 0.15-0.25 for a
    person who is looking at their own screen next to the webcam, and the landmark
@@ -1044,7 +1069,6 @@ const GUIDE_STEPS = [
    ok: (pose, s) => (pose.yaw - baseYaw(s)) >= ENROLL.yawDelta},
   {key: 'right', label: 'sağ', hint: 'yüzünü SAĞA çevir',
    ok: (pose, s) => (pose.yaw - baseYaw(s)) <= -ENROLL.yawDelta},
-  {key: 'env', label: 'ortam', hint: 'başka bir yöne dön · arka plan değişsin', optional: true, ok: () => true},
 ];
 
 function baseYaw(session){
@@ -1099,25 +1123,6 @@ function median(a){
   return n % 2 ? s[(n-1)/2] : (s[n/2-1] + s[n/2]) / 2;
 }
 
-/* mean colour of the frame border, face box excluded: "did the background change" */
-function borderSignature(source, box, sw, sh){
-  const c = document.createElement('canvas'); c.width = 32; c.height = 32;
-  const cx = c.getContext('2d', {willReadFrequently: true});
-  cx.drawImage(source, 0, 0, sw, sh, 0, 0, 32, 32);
-  const d = cx.getImageData(0, 0, 32, 32).data;
-  const fx0 = Math.max(0, Math.min(31, Math.floor(32 * box[0] / sw)));
-  const fx1 = Math.max(0, Math.min(31, Math.ceil(32 * box[2] / sw)));
-  const fy0 = Math.max(0, Math.min(31, Math.floor(32 * box[1] / sh)));
-  const fy1 = Math.max(0, Math.min(31, Math.ceil(32 * box[3] / sh)));
-  let r = 0, g = 0, b = 0, n = 0;
-  for(let y=0;y<32;y++) for(let x=0;x<32;x++){
-    if(x >= fx0 && x <= fx1 && y >= fy0 && y <= fy1) continue;
-    const i = (y*32+x)*4;
-    r += d[i]; g += d[i+1]; b += d[i+2]; n++;
-  }
-  return n ? {r: r/n, g: g/n, b: b/n} : {r: 0, g: 0, b: 0};
-}
-
 function renderGuidePills(session){
   const wrap = $('#enrollSteps');
   if(!wrap) return;
@@ -1152,8 +1157,6 @@ function describeStep(index, step, shot, session){
   if(shot.pose && !shot.upright) bits.push('baş eğik (roll ' + shot.pose.roll.toFixed(0) + '°)');
   if(step.key === 'left') bits.push('hedef dönüş ≥ +' + fmt(ENROLL.yawDelta));
   if(step.key === 'right') bits.push('hedef dönüş ≤ ' + fmt(-ENROLL.yawDelta));
-  if(step.key === 'env') bits.push(shot.delta === null ? 'önce bir kare al' :
-    'arka plan farkı ' + shot.delta.toFixed(1) + ' (en az ' + ENROLL.borderDelta + ')');
   return bits.join(' · ');
 }
 
@@ -1234,13 +1237,9 @@ async function enrollStep(session, step, index, canvas, cx){
     const side = Math.min(face.bbox[2] - face.bbox[0], face.bbox[3] - face.bbox[1]);
     const sharp = sharpnessOf(canvas, face.bbox);
     const pose = poseOf(face.kps);
-    const border = borderSignature(canvas, face.bbox, canvas.width, canvas.height);
-    const delta = session.border
-      ? (Math.abs(border.r - session.border.r) + Math.abs(border.g - session.border.g) + Math.abs(border.b - session.border.b)) / 3
-      : null;
     const quality = face.score >= ENROLL.minScore && side >= ENROLL.minFace && sharp >= ENROLL.minSharp;
     const upright = !pose || Math.abs(pose.roll) <= ENROLL.maxRoll;
-    const shot = {emb: face.emb, score: face.score, side, sharp, pose, border, delta, quality};
+    const shot = {emb: face.emb, score: face.score, side, sharp, pose, quality};
     shot.upright = upright;
     let ok = quality && upright;
     if(step.key === 'front'){
@@ -1257,8 +1256,6 @@ async function enrollStep(session, step, index, canvas, cx){
       shot.spread = spread;
       shot.limit = limit;
       ok = ok && !!pose && n >= 4 && spread <= limit;
-    } else if(step.key === 'env'){
-      ok = ok && delta !== null && delta >= ENROLL.borderDelta;
     } else if(pose){
       ok = ok && step.ok(pose, session);
     } else {
@@ -1269,7 +1266,6 @@ async function enrollStep(session, step, index, canvas, cx){
       streak++;
       if(streak >= ENROLL.needStreak){
         session.shots.push(shot);
-        session.border = border;
         if(step.key === 'front') session.frontalYaw = shot.base;
         return 'done';
       }
@@ -1297,10 +1293,11 @@ async function enrollCommit(session){
   }
   const id = {name: session.name, role: session.role, raw: [], templates: [], refused: []};
   kept.forEach((shot, i) => id.raw.push({src: 'kamera ' + (i+1), emb: shot.emb}));
-  const base = G.ids.map(i => i.templates);
-  let stats = thresholdFrom(base.concat(id.raw.map(r => r.emb)));
+  enrollSay('galeriye yazılıyor…');
+  await new Promise(r => setTimeout(r, 0));   /* let the message paint before the threshold scan */
+  let stats = thresholdAdd(id.raw.map(r => r.emb));
   refusalPass([id], stats.threshold, G.ids);
-  stats = thresholdFrom(base.concat([id.templates]));
+  stats = thresholdAdd(id.templates);
   if(!id.templates.length){
     const why = id.refused.map(r => r.reason === 'own_affinity'
       ? 'kendi yakınlığı ' + fmt(r.own) + ' < 0,30'
@@ -1310,7 +1307,8 @@ async function enrollCommit(session){
   }
   const nBefore = G.ids.length, thrBefore = G.threshold;
   G.ids.push(id);
-  recomputeThreshold();
+  id.templates.forEach(v => G.store.add(v, {identity: id.name}));   /* the camera search reads the store */
+  G.stats = stats; G.threshold = stats.threshold; G.ready = true;
   enableTabs();
   renderTables();
   renderPolicy();
@@ -1344,7 +1342,7 @@ async function enrollGuided(){
   canvas.height = video.videoHeight || 480;
   const cx = canvas.getContext('2d', {willReadFrequently: true});
   const session = {name, role: ENROLL.role, shots: [], steps: [], cancel: false, skip: false,
-                   border: null, frontSamples: [], frontalYaw: null, started: performance.now()};
+                   frontSamples: [], frontalYaw: null, started: performance.now()};
   session.steps = GUIDE_STEPS.map(() => 'idle');
   enrollState.session = session;
   enrollState.busy = true;
@@ -1365,7 +1363,6 @@ async function enrollGuided(){
       if(!got){
         session.steps[i] = 'idle';
         renderGuidePills(session);
-        if(step.optional){ session.steps[i] = 'skipped'; renderGuidePills(session); continue; }
         enrollSay('adım "' + step.label + '" tamamlanmadı · ışık, mesafe ya da dönüş yetersiz · ' +
                   'hiçbir şey yazılmadı, tekrar dene', true);
         return;
