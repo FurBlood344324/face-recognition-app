@@ -1,0 +1,17 @@
+# secrets and per-site config
+sources.json
+ds/gst/*.gst
+ds/logs/*
+!ds/logs/.gitignore
+# box-specific artifacts
+engines/
+engines_build.log
+service.log
+models/
+# faces / personal data
+images/
+*.npz
+# python
+.venv/
+__pycache__/
+*.pyc

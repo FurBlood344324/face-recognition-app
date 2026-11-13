@@ -1,0 +1,2 @@
+# Generated pipelines carry camera credentials in plain text. Never commit them.
+*.gst

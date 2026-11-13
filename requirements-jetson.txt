@@ -1,0 +1,6 @@
+# JetPack 5.1 / Python 3.8.10 / L4T R35.6. OpenCV (4.5.4), numpy and TensorRT come from the system
+# (venv is made with --system-site-packages). FastAPI dropped 3.8 after 0.124, so it is pinned.
+fastapi==0.115.14
+uvicorn==0.33.0
+python-multipart==0.0.20
+onnxruntime==1.19.2

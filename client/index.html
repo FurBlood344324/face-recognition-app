@@ -1,0 +1,2570 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F8F4EC">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>yuz uniface client</title>
+<!-- fonts and the ORT runtime are vendored: no request leaves the machine -->
+<link rel="stylesheet" href="vendor/fonts/fonts.css">
+<style>
+:root{
+  color-scheme: light;
+  --paper:#F8F4EC; --paper2:#F1EADD; --ink:#1A1613; --ink2:#4A423A; --ink3:#7A6F63;
+  --signal:#C0432A; --ok:#2F6B4F; --warn:#A8621B; --soft:#F3D9D2;
+  --mono:"JetBrains Mono",ui-monospace,monospace;
+  --body:"Schibsted Grotesk",system-ui,sans-serif;
+  --display:"Fraunces",Georgia,serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--paper);color:var(--ink)}
+body{font-family:var(--body);font-size:15px;line-height:1.5}
+.app{display:grid;grid-template-columns:236px 1fr;min-height:100vh}
+.rail{background:var(--paper2);border-right:1.5px solid var(--ink);padding:18px 14px;display:flex;flex-direction:column;gap:14px;position:sticky;top:0;height:100vh}
+.brand{font-family:var(--display);font-weight:900;font-size:26px;line-height:1;letter-spacing:-.02em}
+.brand span{color:var(--signal)}
+.brand small{display:block;font-family:var(--mono);font-size:9.5px;letter-spacing:1px;text-transform:uppercase;color:var(--ink2);margin-top:6px}
+nav{display:flex;flex-direction:column;gap:6px}
+nav button{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;text-align:left;
+  background:transparent;border:1.5px solid transparent;border-radius:10px;padding:9px 10px;color:var(--ink2);cursor:pointer}
+nav button:hover{border-color:var(--ink)}
+nav button.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+nav button:disabled{opacity:.4;cursor:not-allowed}
+.railfoot{margin-top:auto;display:flex;flex-direction:column;gap:8px;font-family:var(--mono);font-size:10px;color:var(--ink2)}
+main{padding:22px clamp(16px,30px,40px) 60px;max-width:1180px}
+h1{font-family:var(--display);font-size:clamp(28px,3.4vw,40px);font-weight:900;letter-spacing:-.02em;margin:0 0 4px}
+h2{font-family:var(--display);font-size:22px;font-weight:700;margin:26px 0 8px}
+p.lede{color:var(--ink2);margin:6px 0 18px;max-width:74ch}
+.mono{font-family:var(--mono)}
+.card{background:var(--paper);border:1.5px solid var(--ink);border-radius:14px;box-shadow:4px 4px 0 var(--ink);padding:18px}
+.card.flat{box-shadow:none}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{font-family:var(--mono);font-size:11.5px;text-transform:uppercase;letter-spacing:.6px;
+  background:var(--paper);border:1.5px solid var(--ink);border-radius:10px;padding:9px 13px;cursor:pointer;color:var(--ink)}
+.btn:hover{transform:translate(-1px,-2px);box-shadow:4px 4px 0 var(--ink)}
+.btn:active{transform:scale(.985)}
+.btn.sig{background:var(--signal);color:var(--paper);border-color:var(--ink)}
+.btn.ghost{background:transparent}
+.btn:disabled{opacity:.45;cursor:not-allowed;transform:none;box-shadow:none}
+input,select{font-family:var(--mono);font-size:12px;background:var(--paper);border:1.5px solid var(--ink);border-radius:9px;padding:7px 9px;color:var(--ink)}
+.chip{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:1px;border:1.5px solid var(--ink);border-radius:999px;padding:4px 9px;background:var(--paper);display:inline-block}
+.chip.sig{background:var(--signal);color:var(--paper);border-color:var(--signal)}
+.chip.ok{background:#E4EFE7;border-color:var(--ok);color:var(--ok)}
+.chip.off{background:var(--paper2);border-color:var(--ink3);color:var(--ink3)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid rgba(26,22,19,.18)}
+th{font-family:var(--mono);font-size:10px;text-transform:uppercase;letter-spacing:1px;color:var(--ink2);border-bottom:1.5px solid var(--ink);position:sticky;top:0;background:var(--paper)}
+td.num{font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.scroll{max-height:340px;overflow:auto;border:1.5px solid var(--ink);border-radius:12px}
+.bar{height:8px;background:var(--paper2);border:1.5px solid var(--ink);border-radius:999px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--signal);width:0}
+.hidden{display:none!important}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.kv{font-family:var(--mono);font-size:11px;color:var(--ink2);text-transform:uppercase;letter-spacing:.6px}
+.big{font-family:var(--mono);font-size:26px;font-weight:600}
+.stage{position:relative;background:#0d0b0a;border:1.5px solid var(--ink);border-radius:14px;overflow:hidden;aspect-ratio:4/3;max-width:720px}
+.stage video,.stage canvas.srcview,.stage canvas.overlay{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.stage .hud{position:absolute;left:10px;top:10px;background:rgba(248,244,236,.94);border:1.5px solid var(--ink);border-radius:10px;padding:8px 10px;font-family:var(--mono);font-size:10.5px;line-height:1.45;max-width:56%}
+.stage .hud b{font-size:11px;letter-spacing:.4px}
+.stage .hud .st{color:var(--signal);font-weight:600;text-transform:uppercase;letter-spacing:.6px}
+.stage .idle{position:absolute;inset:0;display:grid;place-items:center;color:var(--paper2);font-family:var(--mono);font-size:12px}
+.result{border:2px solid var(--ink);border-radius:14px;box-shadow:6px 6px 0 var(--ink);padding:20px;max-width:720px}
+.result.allow{background:#E7F0E9;border-color:var(--ok)}
+.result.deny{background:#F7E4E0;border-color:var(--signal)}
+.result .verdict{font-family:var(--display);font-size:54px;font-weight:900;line-height:1;letter-spacing:-.02em}
+.result.allow .verdict{color:var(--ok)}
+.result.deny .verdict{color:var(--signal)}
+.thumbs{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.thumb{width:104px}
+.thumb canvas{width:104px;border:1.5px solid var(--ink);border-radius:8px;display:block}
+.thumb div{font-family:var(--mono);font-size:9.5px;color:var(--ink2);margin-top:3px;line-height:1.3}
+.note{font-family:var(--mono);font-size:10.5px;color:var(--ink2);line-height:1.5}
+.err{font-family:var(--mono);font-size:11px;color:var(--signal)}
+.pill{font-family:var(--mono);font-size:9.5px;border:1.5px solid var(--ink);border-radius:999px;padding:2px 7px;background:var(--paper)}
+.pill.on{background:var(--ink);color:var(--paper)}
+/* long names must break inside their own box instead of pushing into the next column */
+.grid3 > *{min-width:0}
+.grid3 .big{overflow-wrap:anywhere}
+.result{overflow-wrap:anywhere}
+.result .grid3 > div:first-child .big{font-size:clamp(17px,1.7vw,26px);line-height:1.12}
+.thumb{width:104px;min-width:0}
+.thumb div{overflow-wrap:anywhere}
+td{overflow-wrap:anywhere}
+.pill{max-width:100%;overflow-wrap:anywhere}
+.stage .hud{overflow-wrap:anywhere}
+.btn.mini{font-size:10px;padding:3px 8px;border-radius:8px;letter-spacing:.4px}
+.btn.mini:hover{background:var(--signal);color:var(--paper);transform:none;box-shadow:none}
+.card.pending{border-color:var(--signal);box-shadow:5px 5px 0 var(--signal)}
+tr.refused td{background:rgba(192,67,42,.06)}
+#galMsg{min-height:16px}
+
+/* ---------- enrolment components (base, both widths) ---------- */
+.modelset{display:flex;align-items:center;gap:8px;font-size:12px;margin-bottom:8px}
+.modelset span{opacity:.7;letter-spacing:.04em;text-transform:uppercase}
+.modelset select{flex:1;min-width:0;font:inherit;font-size:12px;padding:4px 6px;color:inherit;
+  background:transparent;border:1px solid currentColor;border-radius:0;appearance:none}
+#enrollVideo,#enrollSrc{width:340px;max-width:100%;border:1px solid var(--ink);background:#000;
+  box-shadow:4px 4px 0 rgba(26,22,19,.85)}
+#enrollMsg{white-space:pre-line}
+#enrollSteps{margin:0 0 2px}
+#measOut{margin-top:10px;padding:10px;border:1px solid var(--ink);background:var(--paper2);
+  font-family:var(--mono);font-size:10.5px;line-height:1.55;white-space:pre-wrap;max-height:340px;overflow:auto}
+.gpill{display:inline-block;font-family:var(--mono);font-size:10px;line-height:1.6;letter-spacing:.06em;
+  text-transform:uppercase;padding:3px 9px;margin:0 6px 6px 0;border:1px solid currentColor;
+  opacity:.45;background:var(--paper);white-space:nowrap}
+.gpill.on{opacity:1;background:var(--ink);color:var(--paper)}
+.gpill.ok{opacity:1;border-color:var(--ok);color:var(--ok)}
+.gpill.sk{opacity:.7;border-style:dashed}
+
+.only-phone{display:none}
+
+/* ---------- phone: one column, thumb-reach tabs, no side rail ---------- */
+@media (max-width: 860px){
+  .app{display:block}
+  .rail{position:sticky;top:0;z-index:30;height:auto;flex-direction:row;align-items:center;justify-content:space-between;
+        gap:10px;padding:9px 12px;border-right:0;border-bottom:1.5px solid var(--ink);background:var(--paper2)}
+  .brand{font-size:21px}
+  .brand small{display:none}
+  nav#tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;flex-direction:row;gap:6px;
+    background:var(--paper2);border-top:1.5px solid var(--ink);
+    padding:8px 10px calc(8px + env(safe-area-inset-bottom))}
+  nav#tabs button{flex:1 1 0;text-align:center;min-height:44px;padding:10px 4px;font-size:10.5px}
+  .railfoot{margin:0;flex-direction:row;gap:8px;align-items:center;font-size:9.5px;text-align:right}
+  .railfoot .note{display:none}
+  #modelStatus{max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .modelset{font-size:11px;margin-bottom:6px;gap:6px}
+  .modelset select{font-size:11px;padding:3px 4px}
+  #enrollRow{flex-direction:column;align-items:stretch}
+  #enrollVideo,#enrollSrc{width:100%}
+  .gpill{font-size:9.5px;padding:2px 7px}
+  main{padding:14px 12px calc(92px + env(safe-area-inset-bottom));max-width:none}
+  h1{font-size:25px}
+  h2{font-size:19px;margin-top:20px}
+  p.lede{font-size:13.5px;margin-bottom:14px}
+  .card{padding:14px;box-shadow:3px 3px 0 var(--ink);border-radius:12px}
+  .card.pending{box-shadow:3px 3px 0 var(--signal)}
+  .btn{min-height:44px;padding:11px 12px}
+  .btn.mini{min-height:34px;padding:6px 10px;font-size:10.5px}
+  input,select{min-height:40px;font-size:13px}
+  .row{gap:8px}
+  .grid3{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .big{font-size:20px}
+  .note{font-size:11px}
+  .scroll{max-height:56vh}
+  th,td{padding:6px 5px;font-size:13px}
+  #idSearch{width:100%;min-width:0}
+  .only-phone{display:inline;color:var(--signal);font-family:var(--mono);font-size:11px}
+  #galList th:nth-child(3), #galList td:nth-child(3),
+  #pendingList th:nth-child(3), #pendingList td:nth-child(3){display:none}
+  /* fixed layout: a long role name must not squeeze the identity column to 60 px */
+  #galList, #pendingList{table-layout:fixed}
+  #galList th:nth-child(2), #pendingList th:nth-child(2){width:44px}
+  #galList th:nth-child(4), #pendingList th:nth-child(4){width:100px}
+  #galList th:nth-child(5), #pendingList th:nth-child(5){width:64px}
+  #galList select, #pendingList select{max-width:92px;font-size:11px;padding:6px 2px}
+  #galList th, #galList td, #pendingList th, #pendingList td{padding-left:4px;padding-right:4px}
+  .btn.mini{white-space:nowrap}
+  .thumbs{flex-wrap:nowrap;overflow-x:auto;padding-bottom:6px}
+  .thumb{flex:0 0 96px}
+  .thumb canvas{width:96px}
+  .result{padding:14px;box-shadow:4px 4px 0 var(--ink)}
+  .result .grid3{grid-template-columns:1fr}
+  .result .verdict{font-size:40px}
+  .stage{max-width:none}
+  .stage .hud{max-width:76%;font-size:10px}
+  #polDoors{grid-template-columns:1fr}
+}
+@media (max-width: 380px){
+  .grid3{grid-template-columns:1fr}
+  nav#tabs button{font-size:9.5px;letter-spacing:.2px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<aside class="rail">
+  <div class="brand">y&uuml;z<span>.</span><small>uniface API &middot; taray&#305;c&#305;da &ccedil;al&#305;&#351;&#305;r</small></div>
+  <nav id="tabs">
+    <button data-tab="donanim" class="on">1 &middot; donan&#305;m</button>
+    <button data-tab="galeri">2 &middot; galeri</button>
+    <button data-tab="politika" disabled>3 &middot; politika</button>
+    <button data-tab="kamera" disabled>4 &middot; kamera</button>
+  </nav>
+  <div class="railfoot">
+    <div id="modelStatus">modeller: bekliyor</div>
+    <div id="stateChip">galeri: bo&#351;</div>
+    <div class="note">uniface: RetinaFace MNET_V2 + ArcFace MNET, WASM. G&ouml;r&uuml;nt&uuml;ler cihazdan &ccedil;&#305;kmaz.</div>
+  </div>
+</aside>
+<main>
+  <input id="dirInput" type="file" webkitdirectory directory multiple class="hidden">
+  <input id="archiveInput" type="file" accept=".zip,.tar,.tar.gz,.tgz,application/zip,application/gzip" class="hidden">
+  <section id="tab-donanim">
+    <h1>Donan&#305;m &amp; model</h1>
+    <p class="lede">Galeriden &ouml;nce: <b>nerede</b> &ccedil;al&#305;&#351;&#305;laca&#287;&#305; ve <b>hangi model &ccedil;ifti</b> kullan&#305;laca&#287;&#305;. Her model &ccedil;ifti kendi vekt&ouml;r uzay&#305;n&#305; &uuml;retir;
+    galeri ve e&#351;ik <b>&ccedil;iftle birlikte</b> saklan&#305;r, &ccedil;ift de&#287;i&#351;ince o &ccedil;iftin galerisi a&ccedil;&#305;l&#305;r (ba&#351;ka &ccedil;iftin vekt&ouml;rleri kar&#351;&#305;la&#351;t&#305;r&#305;lamaz).</p>
+    <h2>Donan&#305;m</h2>
+    <div id="hwList" class="grid3"></div>
+    <div class="card flat" id="beBox" style="margin-top:14px">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label class="mono" style="font-size:11px">ARKA U&Ccedil; ADRES&#304;</label>
+        <input id="beUrl" type="text" style="flex:1;min-width:220px;font-family:var(--mono);font-size:12px;padding:6px 8px;border:1.5px solid var(--ink);background:var(--paper)">
+        <button id="beProbe" type="button">Ba&#287;lan</button>
+      </div>
+      <div id="beState" style="margin-top:8px;font-size:13px"></div>
+      <div id="srcBox" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+        <label class="mono" style="font-size:11px">KAMERA</label>
+        <select id="hwSource" style="min-width:220px;font-family:var(--mono);font-size:12px;padding:6px 8px;border:1.5px solid var(--ink);background:var(--paper)"><option value="">tarayıcı kamerası</option></select>
+        <span id="srcState" style="font-size:12px"></span>
+      </div>
+      <pre id="beCmd" class="mono" style="margin:8px 0 0;padding:8px;background:var(--paper2);font-size:12px;white-space:pre-wrap;user-select:all"></pre>
+    </div>
+    <h2>Model &ccedil;ifti</h2>
+    <div id="engList" class="grid3"></div>
+    <div class="card flat" id="hwNote" style="margin-top:14px"></div>
+  </section>
+  <section id="tab-galeri" class="hidden">
+    <h1>Galeri</h1>
+    <p class="lede">Her se&ccedil;im galeriye <b>ekler</b>: ar&#351;ivin ya da klas&ouml;r&uuml;n her alt klas&ouml;r&uuml; bir ki&#351;i (kimlik), i&ccedil;indeki g&ouml;r&uuml;nt&uuml;ler o ki&#351;inin &ouml;rnekleri.
+    Her g&ouml;r&uuml;nt&uuml;de y&uuml;z aran&#305;r, hizalan&#305;r, 512 boyutlu vekt&ouml;re &ccedil;evrilir. Zaten galeride olan ki&#351;iler <b>atlan&#305;r</b>; yeni ki&#351;iler s&#305;raya girer,
+    "galeriye ekle" dendi&#287;inde galeri b&uuml;y&uuml;r ve e&#351;ik yeniden hesaplan&#305;r. Ki&#351;i arayabilir, tekini &ccedil;&#305;karabilir, hepsini s&#305;f&#305;rlayabilirsin.</p>
+    <div class="card">
+      <div class="row">
+        <button class="btn sig" id="pickArchiveBtn">Ar&#351;iv se&ccedil; (.zip / .tar.gz)</button>
+        <button class="btn ghost" id="pickFolderBtn">Klas&ouml;r se&ccedil;</button>
+        <label class="kv">kimlik &uuml;st s&#305;n&#305;r&#305; <input id="capN" type="number" value="300" min="1" max="5000" style="width:88px"></label>
+        <label class="kv">ki&#351;i ba&#351;&#305;na g&ouml;r&uuml;nt&uuml; <input id="perId" type="number" value="3" min="1" max="8" style="width:64px"></label>
+        <label class="kv"><input id="randomPick" type="checkbox"> rastgele se&ccedil;</label>
+      </div>
+      <div class="note" id="pickMode" style="margin-top:8px"></div>
+      <div id="galProgress" class="hidden" style="margin-top:14px">
+        <div class="bar"><i id="galBar"></i></div>
+        <div class="note" id="galInfo" style="margin-top:6px"></div>
+      </div>
+      <div id="galError" class="err" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card" id="enrollCard" style="margin-top:14px">
+      <div class="row">
+        <label class="kv">ad soyad <input id="enrollName" type="text" placeholder="Ada Y&#305;lmaz" style="min-width:180px"></label>
+        <button class="btn" id="enrollCam">Kameray&#305; a&ccedil;</button>
+        <button class="btn sig" id="enrollShot" disabled>Kameradan kaydet</button>
+        <button class="btn ghost hidden" id="enrollSkip">kalan&#305; atla</button>
+        <button class="btn ghost hidden" id="enrollAbort">iptal</button>
+        <span class="note">&ouml;nden &middot; sola &middot; sa&#287;a (+ istersen ba&#351;ka ortam) &middot; hi&ccedil;bir ad&#305;m bitmeden hi&ccedil;bir &#351;ey yaz&#305;lmaz</span>
+      </div>
+      <div class="row" id="enrollRow" style="margin-top:10px;align-items:flex-start;gap:14px">
+        <video id="enrollVideo" playsinline muted class="hidden"></video>
+<canvas id="enrollSrc" class="hidden"></canvas>
+        <div style="flex:1;min-width:0">
+          <div id="enrollSteps" class="hidden"></div>
+          <div class="note" id="enrollMsg" style="margin-top:8px;overflow-wrap:anywhere"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="pendingWrap" class="hidden">
+      <h2>S&#305;rada <span class="chip sig" id="pendingCount"></span></h2>
+      <div class="card flat pending">
+        <div class="note" id="pendingNote"></div>
+        <div class="scroll" style="margin-top:10px"><table id="pendingList"><thead><tr><th>kimlik</th><th>&#351;ablon</th><th>red</th><th>rol</th><th></th></tr></thead><tbody></tbody></table></div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn sig" id="applyPending">Galeriye ekle</button>
+          <button class="btn ghost" id="dropPending">Vazge&ccedil;</button>
+          <span class="note" id="pendingThreshold"></span>
+        </div>
+      </div>
+    </div>
+
+    <div id="galListWrap" class="hidden">
+      <h2>Galeri <span class="chip" id="galCount"></span> <span class="chip ok" id="galThr"></span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <input id="idSearch" type="search" placeholder="ki&#351;i ara" style="min-width:210px">
+        <button class="btn" id="randomRoles">Rastgele rol ata</button>
+        <button class="btn ghost" id="clearSearch">aramay&#305; temizle</button>
+        <button class="btn ghost" id="resetGallery">Galeriyi s&#305;f&#305;rla</button>
+        <span class="note" id="roleSummary"></span>
+      </div>
+      <div class="scroll"><table id="galList"><thead><tr><th>kimlik</th><th>&#351;ablon</th><th>red</th><th>rol</th><th></th></tr></thead><tbody></tbody></table></div>
+      <div class="note" id="galMsg" style="margin-top:10px"></div>
+    </div>
+  </section>
+
+  <section id="tab-politika" class="hidden">
+    <h1>Politika</h1>
+    <p class="lede">Roller kap&#305; listelerine d&ouml;n&uuml;&#351;t&uuml;: <span class="mono">main</span> herkese a&ccedil;&#305;k, alan kap&#305;lar&#305; yaln&#305;z o roldeki ki&#351;ilere.
+    E&#351;i&#287;i bu galerinin kendi yabanc&#305; &ccedil;iftleri belirliyor; N b&uuml;y&uuml;d&uuml;k&ccedil;e e&#351;ik y&uuml;kselir.</p>
+    <div class="grid3" id="polSummary"></div>
+    <h2>Kap&#305; listeleri</h2>
+    <div id="polDoors" class="grid3"></div>
+    <h2>E&#351;ik nereden geldi</h2>
+    <div class="card flat" id="thrBox"></div>
+  </section>
+
+  <section id="tab-kamera" class="hidden">
+    <h1>Kamera</h1>
+    <p class="lede">Kamera a&ccedil;&#305;l&#305;r, bir y&uuml;z g&ouml;r&uuml;nene kadar a&ccedil;&#305;k kal&#305;r; y&uuml;z gelince kap&#305; karar&#305; verilir, sonu&ccedil; okunur bi&ccedil;imde g&ouml;sterilir.</p>
+    <div class="row" style="margin-bottom:14px">
+      <label class="kv">kap&#305; <select id="doorPick"></select></label>
+      <label class="kv">kamera <select id="camFacing"><option value="environment">arka</option><option value="user">&ouml;n</option></select></label>
+      <button class="btn sig" id="startCam">Kameray&#305; a&ccedil;</button>
+      <button class="btn ghost" id="stopCam">Durdur</button>
+      <button class="btn ghost" id="measureCam">60 sn &ouml;l&ccedil;&uuml;m</button>
+      <label class="btn ghost" style="cursor:pointer">Kare y&uuml;kle<input id="frameUpload" type="file" accept="image/*" multiple class="hidden"></label>
+    </div>
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted></video>
+      <canvas id="srcCanvas" class="srcview hidden"></canvas>
+      <canvas id="overlay" class="overlay"></canvas>
+      <div class="idle" id="idle">kamera kapal&#305;</div>
+      <div class="hud" id="hud">
+        <b>durum</b><br><span class="st" id="hudState">bekliyor</span>
+        <div id="hudDetail"></div>
+      </div>
+    </div>
+    <div id="measOut" class="hidden"></div>
+    <div class="note" id="stratStat" style="margin-top:8px">&ouml;l&ccedil;&uuml;m i&ccedil;in kamera a&ccedil;: tespit / tan&#305;ma / kare s&uuml;releri burada birikir.</div>
+    <div class="note" style="margin-top:8px">Y&uuml;kledi&#287;in kare, galerideki bir &#351;ablonun kendisiyse skor 1,000 &ccedil;&#305;kar (kendi kendine e&#351;le&#351;me); kamera ak&#305;&#351;&#305; bu tuza&#287;&#305; ta&#351;&#305;maz.</div>
+    <div id="resultWrap" style="margin-top:18px"></div>
+    <h2>Bu oturumdaki kararlar</h2>
+    <div class="scroll" style="max-height:200px"><table id="decisionLog"><thead><tr><th>saat</th><th>kap&#305;</th><th>karar</th><th>kimlik</th><th>skor</th></tr></thead><tbody></tbody></table></div>
+  </section>
+</main>
+</div>
+<script src="./ort/ort.min.js"></script>
+<script type="module">
+/* Engine: the uniface API, in the browser.
+   Detection, alignment and embedding are the js/ modules (a port of uniface:
+   RetinaFace, face_alignment, ArcFace). Nothing below decodes pixels, decodes
+   detector outputs or aligns a face by itself. */
+import ort from './js/ort.js';
+import { ModelShelf } from './js/shelf.js';
+import { decodeToBgr } from './js/imaging.js';
+import { detectRetinaFace } from './js/retinaface.js';
+import { detectScrfd } from './js/scrfd.js';
+import { recognizeFace } from './js/recognition.js';
+import { MODELS } from './js/cards.js';
+import { VectorStore } from './vectorstore.js';
+
+const $ = (s) => document.querySelector(s);
+const ROLES = ['rnd','production','warehouse','server'];
+const ROLE_TR = {rnd:'Ar-Ge', production:'Üretim', warehouse:'Depo', server:'Sunucu'};
+const ROLE_W = [0.25,0.45,0.20,0.10];
+const MB = (key) => (MODELS[key].bytes / 1048576).toFixed(0);
+
+/* The face-recognition example's pair: RetinaFaceWeights.MNET_V2 + ArcFaceWeights.MNET.
+   The gallery is keyed by this pair (see saveState/loadState): vectors from another
+   recognizer are not comparable. */
+const ENGINES = {
+  'retinaface-arcface': {det:'retinaface_mnet_v2', rec:'arcface_mnet', detKind:'retinaface',
+    label:'RetinaFace MNET_V2 + ArcFace MNET', note:'küçük, hızlı (varsayılan)'},
+  'scrfd-arcface': {det:'scrfd_10g', rec:'arcface_mnet', detKind:'scrfd',
+    label:'SCRFD 10G + ArcFace MNET', note:'daha güçlü dedektör, daha ağır'},
+  'scrfd-edgeface': {det:'scrfd_10g', rec:'edgeface_xxs', detKind:'scrfd',
+    label:'SCRFD 10G + EdgeFace XXS', note:'en küçük tanıyıcı, uca yakın'},
+};
+/* Hardware registry. A hardware is where the network runs; pre/post-processing stays on the host.
+   Only 'wasm' can run today. A new target (WebGPU, an NPU camera over HTTP) adds an entry with
+   status 'ready' and its runner; the model cards and every step after stay unchanged.
+   `needsBackend` marks targets that cannot run in the page: the separated backend (later on
+   the camera) will serve those. */
+const HARDWARE = {
+  wasm:   {label:'Tarayıcı CPU (WASM)', status:'ready', needsBackend:false,
+           note:'Şu an tek çalışan hedef. Görüntüler cihazdan çıkmaz.'},
+  backend:{label:'Arka uç (yuz-uniface-api)', status:'probe', needsBackend:true,
+           note:'FastAPI servisi: tespit + vektör orada, galeri/politika burada. Aynı sözleşmeyi kamera da sunabilir.'},
+  webgpu: {label:'Tarayıcı GPU (WebGPU)', status:'planned', needsBackend:false,
+           note:'onnxruntime-web WebGPU sürücüsü ile eklenecek.'},
+  rknn:   {label:'Rockchip NPU (RKNN)', status:'planned', needsBackend:true,
+           note:'Statik ONNX + .rknn dönüşümü gerekir. Donanım netleşince.'},
+  hailo:  {label:'Hailo NPU', status:'planned', needsBackend:true,
+           note:'HEF dönüşümü gerekir. Donanım netleşince.'},
+  camera: {label:'AI kamera', status:'planned', needsBackend:true,
+           note:'İşlemci/NPU ve SDK bilgisi gelince; arka uç kameraya devredilecek.'},
+};
+/* Backend connection. `status:'probe'` means: ready only while /v1/health answers. */
+const API_CMD = 'cd yuz-uniface-api && ./run.sh';
+const BE = {url: 'http://127.0.0.1:8765', ok: false, info: null, error: ''};
+try { const u = localStorage.getItem('yuzc.backend'); if(u) BE.url = u; } catch(e){}
+function hwReady(k){ const H = HARDWARE[k]; return !!H && (H.status === 'ready' || (H.status === 'probe' && BE.ok)); }
+function pickHardware(){ try { const h = localStorage.getItem('yuzc.hardware'); if(h === 'wasm') return h; } catch(e){} return 'wasm'; }
+let currentHw = pickHardware();
+async function probeBackend(){
+  const url = BE.url.replace(/\/+$/, '');
+  try {
+    const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2000);
+    const r = await fetch(url + '/v1/health', {signal: ctl.signal}); clearTimeout(t);
+    if(!r.ok) throw new Error('HTTP ' + r.status);
+    BE.info = await r.json(); BE.ok = true; BE.error = '';
+  } catch(e){ BE.ok = false; BE.info = null; BE.error = String(e && e.name === 'AbortError' ? 'zaman aşımı' : (e.message || e)); }
+  if(!BE.ok && currentHw === 'backend'){ currentHw = 'wasm'; }
+  renderHwStep();
+  if(BE.ok) await loadSources(); else fillSources([]);
+  return BE.ok;
+}
+/* RTSP cameras the service pulls (names only; URLs stay in the service's sources.json) */
+let SRCLIST = [], SRCERR = '';
+function fillSources(list, why){
+  SRCLIST = list; SRCERR = why || '';
+  /* saved camera if it still exists; never chosen -> the first backend camera; 'browser' chosen on purpose -> browser camera */
+  const pick = list.find(x => x.name === SRC_SAVED) || (SRC_SAVED === 'browser' ? null : list[0]);
+  SRC.name = pick ? pick.name : '';
+  const sel = $('#hwSource'); if(!sel) return;
+  sel.innerHTML = list.map(x => '<option value="' + x.name + '">arka uç: ' + x.name + '</option>').join('') +
+    '<option value="">tarayıcı kamerası</option>';
+  sel.value = SRC.name;
+  const st = $('#srcState');
+  if(st) st.textContent = !BE.ok ? 'arka uç bağlı değil' :
+    SRCERR ? 'kaynak listesi alınamadı: ' + SRCERR :
+    list.length ? list.length + ' kaynak' :
+    'kaynak yok · kutuda sources.json var mı, servis yeniden başlatıldı mı?';
+}
+async function loadSources(){
+  try {
+    const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/sources');
+    if(!r.ok) throw new Error('HTTP ' + r.status + (r.status === 404 ? ' (servis eski sürüm, yeniden deploy et)' : ''));
+    fillSources((await r.json()).sources);
+  } catch(e){ fillSources([], String(e.message || e)); }
+}
+/* the camera loop treats the browser <video> and the RTSP canvas the same: drawImage source + videoWidth/Height */
+let SRC_SAVED = null; try { SRC_SAVED = localStorage.getItem('yuzc.source'); } catch(e){}
+/* null = never chosen -> the first backend camera; 'browser' = chosen on purpose */
+const SRC = {name: (SRC_SAVED && SRC_SAVED !== 'browser') ? SRC_SAVED : '', last: 0};
+function camSource(){ return SRC.name ? $('#srcCanvas') : $('#video'); }
+async function refreshSource(c){
+  if(!SRC.name) return;
+  c = c || $('#srcCanvas');
+  const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/sources/' + encodeURIComponent(SRC.name) + '/frame', {cache: 'no-store'});
+  if(!r.ok) throw new Error('kaynak ' + SRC.name + ': ' + r.status + ' ' + (await r.text()).slice(0, 100));
+  const bmp = await createImageBitmap(await r.blob());
+  if(c.width !== bmp.width || c.height !== bmp.height){ c.width = bmp.width; c.height = bmp.height; }
+  c.getContext('2d').drawImage(bmp, 0, 0);
+  c.videoWidth = bmp.width; c.videoHeight = bmp.height;
+  if(bmp.close) bmp.close();
+}
+function bgrBlob(image){
+  const c = document.createElement('canvas'); c.width = image.width; c.height = image.height;
+  const id = new ImageData(image.width, image.height), d = id.data, src = image.data;
+  for(let i=0, j=0; j < src.length; i += 4, j += 3){ d[i] = src[j+2]; d[i+1] = src[j+1]; d[i+2] = src[j]; d[i+3] = 255; }
+  c.getContext('2d').putImageData(id, 0, 0);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.95));
+}
+async function beCall(path, frame, fields){
+  if(!frame.blob) frame.blob = bgrBlob(frame.image);
+  const fd = new FormData();
+  fd.append('image', await frame.blob, 'frame.jpg');
+  Object.keys(fields || {}).forEach(k => fd.append(k, fields[k]));
+  const r = await fetch(BE.url.replace(/\/+$/, '') + path, {method:'POST', body: fd});
+  if(!r.ok){ BE.ok = false; renderHwStep(); throw new Error('arka uç ' + r.status + ' ' + (await r.text()).slice(0, 120)); }
+  return r.json();
+}
+function pickEngine(){ try { const e = localStorage.getItem('yuzc.engine'); if(ENGINES[e]) return e; } catch(e){} return 'retinaface-arcface'; }
+let currentSet = pickEngine();
+let loadedSet = null;
+let det = null, rec = null;       /* shelf entries: {session, inputName, outputNames, ...} */
+/* The gallery's vectors live in a uniface-style store (IndexFlatIP port, vectorstore.js):
+   one row per template, metadata {identity}. G.ids stays the owner of roles, refusals
+   and the UI; the store answers "who is closest" and "remove this identity". */
+const G = {ids:[], threshold:0, stats:null, ready:false, store:new VectorStore({embeddingSize:512})};
+function rebuildStore(){
+  G.store.clear();
+  G.ids.forEach(id => id.templates.forEach(v => G.store.add(v, {identity: id.name})));
+}
+function storeInSync(){ return G.store.size === G.ids.reduce((s,i) => s + i.templates.length, 0); }
+
+function setModelStatus(t){ const el=$('#modelStatus'); if(el) el.textContent = t; }
+function err(sel, msg){ const el=$(sel); if(el) el.textContent = msg || ''; }
+function fmt(n, d){ if(n === null || n === undefined || isNaN(n)) return '-'; return Number(n).toFixed(d === undefined ? 3 : d).replace('.', ','); }
+function area(b){ return Math.max(0,b[2]-b[0]) * Math.max(0,b[3]-b[1]); }
+function dot(a,b){ let s=0; for(let i=0;i<a.length;i++) s += a[i]*b[i]; return s; }
+function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j = Math.floor(Math.random()*(i+1)); const t=a[i]; a[i]=a[j]; a[j]=t; } return a; }
+
+const shelf = new ModelShelf({
+  base: new URL('./', location.href).href,
+  ort,
+  onProgress: ({phase, loaded, total, label}) => {
+    setModelStatus(phase === 'compile'
+      ? label + ' derleniyor…'
+      : label + ' ' + (total ? '%' + Math.round(100 * loaded / total) : '…'));
+  },
+});
+
+async function loadModels(){
+  if(currentHw === 'backend'){
+    if(!BE.ok) throw new Error('arka uç bağlı değil: ' + API_CMD);
+    setModelStatus('arka uç: hazır · ' + BE.info.runner + ' · ' + BE.info.engine_id);
+    return;
+  }
+  if(det && rec && loadedSet === currentSet) return;
+  det = rec = null; loadedSet = null;
+  shelf.setOrtEnvironment();
+  /* The shelf pins one thread (a server without COOP/COEP has no SharedArrayBuffer).
+     sw.js adds those headers, so when the page is isolated ask for more.
+     Measured on an 8-core box (log 0305): cap is cores-2, a phone gets 4. ?threads=N forces. */
+  const forced = Number(new URLSearchParams(location.search).get('threads'));
+  const cores = navigator.hardwareConcurrency || 1;
+  const phone = window.matchMedia('(pointer: coarse)').matches;
+  ort.env.wasm.numThreads = forced > 0
+    ? forced
+    : (window.crossOriginIsolated ? Math.max(1, Math.min(phone ? 4 : 6, cores - 2)) : 1);
+  const E = ENGINES[currentSet];
+  const t0 = performance.now();
+  det = await shelf.session(E.det, MODELS[E.det]);
+  rec = await shelf.session(E.rec, MODELS[E.rec]);
+  loadedSet = currentSet;
+  const loadMs = Math.round(performance.now() - t0);
+  window.__modelInfo = {set: currentSet, detBytes: det.bytes, recBytes: rec.bytes,
+                        loadMs, threads: ort.env.wasm.numThreads, isolated: window.crossOriginIsolated};
+  setModelStatus(E.label + ': hazır · ' + (loadMs/1000).toFixed(1) + ' s · '
+                 + ort.env.wasm.numThreads + ' thread');
+}
+
+/* engine switch + a parity probe, both callable from the console/CDP */
+window.__setModelSet = async (name) => {
+  if(!ENGINES[name]) throw new Error('unknown engine: ' + name);
+  currentSet = name;
+  try { localStorage.setItem('yuzc.engine', name); } catch(e){}
+    det = rec = null; loadedSet = null;
+  await loadModels();
+  return window.__modelInfo;
+};
+window.__testModels = () => window.__modelInfo ||
+  {set: currentSet, loaded: !!(det && rec)};
+
+/* one image through the whole path on every engine: what each one answers, what it costs.
+   The first analyze() of a session pays the kernel compile, so it is a warm-up. */
+window.__testParity = async (url, sets) => {
+  const list = (sets && sets.length) ? sets : Object.keys(ENGINES);
+  const img = new Image();
+  img.src = url;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  canvas.getContext('2d').drawImage(img, 0, 0);
+  const out = {}, vecs = {};
+  for(const name of list){
+    await window.__setModelSet(name);
+    await analyze(canvas, canvas.width, canvas.height);
+    const run = await analyze(canvas, canvas.width, canvas.height);
+    const best = run.faces[0] || null;
+    vecs[name] = best ? best.emb : null;
+    out[name] = {faces: run.faces.length,
+                 detMs: Math.round(run.detMs), recMs: Math.round(run.recMs),
+                 score: best ? Number(best.score.toFixed(4)) : null,
+                 emb4: best ? Array.from(best.emb.slice(0, 4)).map(v => Number(v.toFixed(4))) : null,
+                 dim: best ? best.emb.length : null,
+                 loadMs: window.__modelInfo ? window.__modelInfo.loadMs : null};
+  }
+  return out;
+};
+
+
+/* ---------- the three uniface calls, as the pipeline stages ---------- */
+
+/* source (canvas / video / bitmap) -> BGR frame, once per frame.
+   decodeToBgr caps the long side at 1280 like the lab; k maps back to source pixels. */
+async function toFrame(source, sw){
+  const bmp = await createImageBitmap(source);
+  const image = await decodeToBgr(bmp);
+  if(typeof bmp.close === 'function') bmp.close();
+  return {image, k: sw / image.width};
+}
+
+/* Stages are separated so the capture strategy below can run them at different
+   cadences. analyze() keeps its old contract (detect everything, embed everything). */
+async function detectStage(frame){
+  const t0 = performance.now();
+  let found;
+  if(currentHw === 'backend'){
+    const r = await beCall('/v1/detect', frame);
+    found = r.faces.map(f => ({bbox: f.bbox, landmarks: f.kps, confidence: f.score}));
+  } else {
+    const detect = ENGINES[currentSet].detKind === 'scrfd' ? detectScrfd : detectRetinaFace;
+    found = await detect({
+      session: det.session, image: frame.image, ort, inputName: det.inputName,
+      ...(ENGINES[currentSet].detKind === 'scrfd' ? {outputNames: det.outputNames} : {}),
+    });
+  }
+  const t1 = performance.now();
+  const k = frame.k;
+  const faces = [];
+  for(const f of found){
+    const box = f.bbox.map(v => v * k);
+    if(box[2]-box[0] < 14 || box[3]-box[1] < 14) continue;
+    const kps = [];
+    f.landmarks.forEach(p => kps.push(p[0] * k, p[1] * k));
+    faces.push({bbox: box, kps, score: f.confidence, mode: 'align'});
+  }
+  faces.sort((p,q) => area(q.bbox) - area(p.bbox));
+  return {faces, ms:{box:0, det:t1-t0, decode:0}};
+}
+async function embedStage(frame, face){
+  const t0 = performance.now();
+  const k = frame.k, pts = [];
+  for(let i=0;i<10;i+=2) pts.push([face.kps[i] / k, face.kps[i+1] / k]);
+  let embedding;
+  if(currentHw === 'backend'){
+    const r = await beCall('/v1/embed', frame, {kps: JSON.stringify(pts)});
+    embedding = Float32Array.from(r.embedding);
+  } else {
+    ({embedding} = await recognizeFace({
+      session: rec.session, image: frame.image, landmarks: pts, ort, inputName: rec.inputName,
+    }));
+  }
+  return {emb: embedding, ms: performance.now() - t0};
+}
+async function analyze(source, sw, sh){
+  const frame = await toFrame(source, sw);
+  if(currentHw === 'backend'){
+    /* one round trip: detect + embed every face (enrollment path) */
+    const t0 = performance.now();
+    const r = await beCall('/v1/analyze', frame);
+    const k = frame.k, faces = [];
+    for(const f of r.faces){
+      const box = f.bbox.map(v => v * k);
+      if(box[2]-box[0] < 14 || box[3]-box[1] < 14) continue;
+      const kps = [];
+      f.kps.forEach(p => kps.push(p[0] * k, p[1] * k));
+      faces.push({bbox: box, kps, score: f.score, mode: 'align', emb: Float32Array.from(f.embedding)});
+    }
+    faces.sort((p,q) => area(q.bbox) - area(p.bbox));
+    return {faces, detMs: performance.now() - t0, recMs: 0};
+  }
+  const d = await detectStage(frame);
+  let recMs = 0;
+  for(const face of d.faces){
+    const e = await embedStage(frame, face);
+    face.emb = e.emb;
+    recMs += e.ms;
+  }
+  return {faces: d.faces, detMs: d.ms.det, recMs};
+}
+
+
+/* ---------- measurement: per-stage rows, p50/p95 ---------- */
+const PERF = {rows: [], cap: 400, decisionMs: null};
+function perfAdd(row){
+  PERF.rows.push(row);
+  while(PERF.rows.length > PERF.cap) PERF.rows.shift();
+  const el = $('#stratStat');
+  if(el){
+    const s = perfSummary();
+    el.textContent = 'tespit ' + (s.det ? s.det.p50 : '-') + ' ms · tanıma ' + (s.emb ? s.emb.p50 : '-') +
+      ' ms · kare ' + (s.total ? s.total.p50 : '-') + ' ms (p95 ' + (s.total ? s.total.p95 : '-') + ') · ' +
+      PERF.rows.length + ' kare · tespit %' + (s.detRate === null ? '-' : Math.round(s.detRate * 100)) +
+      ' · karar ' + (s.decisionMs === null ? '-' : (s.decisionMs / 1000).toFixed(1) + ' s');
+  }
+}
+function perfPct(values, p){
+  if(!values.length) return null;
+  const s = values.slice().sort((a,b) => a-b);
+  const i = Math.min(s.length - 1, Math.max(0, Math.round(p/100 * (s.length - 1))));
+  return Math.round(s[i] * 10) / 10;
+}
+function perfSummary(){
+  const pick = (key) => PERF.rows.map(r => r[key]).filter(v => v !== null && v !== undefined);
+  const det = pick('det_ms'), emb = pick('align_embed'), total = pick('total');
+  const out = {
+    n: PERF.rows.length,
+    det: det.length ? {p50: perfPct(det,50), p95: perfPct(det,95)} : null,
+    emb: emb.length ? {p50: perfPct(emb,50), p95: perfPct(emb,95)} : null,
+    total: total.length ? {p50: perfPct(total,50), p95: perfPct(total,95)} : null,
+    detRate: PERF.rows.length ? PERF.rows.filter(r => r.det).length / PERF.rows.length : null,
+    decisionMs: PERF.decisionMs,
+  };
+  return out;
+}
+window.__perf = () => ({summary: perfSummary(), rows: PERF.rows.slice(-30)});
+window.__perfReset = () => { PERF.rows = []; PERF.decisionMs = null; };
+
+/* ---------- capture strategy: detect every k frames, embed every m ----------
+   One face is tracked (the door looks at one person). Between detections the box
+   and the five landmarks are carried forward by the last measured velocity, so
+   coasting is a prediction and its cost is measurable rather than assumed. */
+/* Fixed: detection every 3rd frame, embedding every frame (3:1). Measured on the 14-frame
+   sequence (log 0306 §4) it reached a decision in 1.79 s against 3.39 s for 1:1; the other
+   cadences (2:1, 1:2, 3:2) were slower and are gone. */
+const STRAT = {detEvery: 3, embEvery: 1, coast: 3, gapMs: 100, guardDrop: 0.12};
+const TRACK = {i: 0, box: null, kps: null, score: null, vx: 0, vy: 0, age: 0, best: null};
+function resetTrack(){
+  TRACK.i = 0; TRACK.box = null; TRACK.kps = null; TRACK.score = null;
+  TRACK.vx = 0; TRACK.vy = 0; TRACK.age = 0; TRACK.best = null;
+}
+function shiftBox(b, dx, dy){ return [b[0]+dx, b[1]+dy, b[2]+dx, b[3]+dy]; }
+function shiftKps(k, dx, dy){ return k ? k.map((v,idx) => v + (idx % 2 === 0 ? dx : dy)) : null; }
+
+async function trackFrame(source, sw, sh, template){
+  const t0 = performance.now();
+  const i = TRACK.i++;
+  const row = {i, det:false, emb:false, box:null, det_ms:0, decode:0, align_embed:0, score:null, name:null, total:0, suspect:false};
+  const frame = await toFrame(source, sw);
+  /* The service detects in ~70 ms on the Jetson (TensorRT), so a fresh detection every frame is cheap
+     and the landmarks never drift; skipping detections only pays where the detector is slow (WASM). */
+  const detEvery = currentHw === 'backend' ? 1 : STRAT.detEvery;
+  const wantDet = !TRACK.box || detEvery <= 1 || (i % detEvery === 0) || TRACK.age >= STRAT.coast;
+  if(wantDet){
+    const d = await detectStage(frame);
+    row.det = true; row.det_ms = d.ms.det; row.decode = d.ms.decode;
+    const f = d.faces[0];
+    if(f){
+      if(TRACK.box){ TRACK.vx = f.bbox[0] - TRACK.box[0]; TRACK.vy = f.bbox[1] - TRACK.box[1]; }
+      TRACK.box = f.bbox; TRACK.kps = f.kps; TRACK.score = f.score; TRACK.age = 0;
+    } else {
+      TRACK.box = null; TRACK.kps = null; TRACK.score = null; TRACK.vx = 0; TRACK.vy = 0;
+    }
+  } else {
+    TRACK.box = shiftBox(TRACK.box, TRACK.vx, TRACK.vy);
+    TRACK.kps = shiftKps(TRACK.kps, TRACK.vx, TRACK.vy);
+    TRACK.age++;
+  }
+  if(TRACK.box){
+    row.box = TRACK.box;
+    const wantEmb = STRAT.embEvery <= 1 || (i % STRAT.embEvery === 0);
+    if(wantEmb){
+      const e = await embedStage(frame, {bbox: TRACK.box, kps: TRACK.kps, mode: 'align'});
+      row.emb = true; row.align_embed = e.ms;
+      if(MEAS.on) row.vec = e.emb;
+      if(template){ row.templateScore = dot(template, e.emb); }
+      else { const best = bestMatch(e.emb); row.score = best.score; row.name = best.name; }
+      /* A coasted box can slide off the face and still return a confident-looking
+         vector. Compare it with the best score this track has produced: a real
+         person's score is steady, a lost track collapses. Only a collapse (not a
+         low absolute score - an unknown visitor is low from the first frame)
+         forces a fresh detection. */
+      const s = row.templateScore !== undefined ? row.templateScore : row.score;
+      if(!row.det && TRACK.best !== null && (TRACK.best - s) > STRAT.guardDrop){
+        row.suspect = true; TRACK.box = null; TRACK.kps = null;
+      } else if(TRACK.best === null || s >= TRACK.best){
+        TRACK.best = s;
+      }
+    }
+  }
+  row.total = performance.now() - t0;
+  perfAdd(row);
+  return row;
+}
+
+/* ---------- gallery state, roles, threshold ---------- */
+function buildPolicy(){
+  const doors = { main: G.ids.map(i => i.name) };
+  ROLES.forEach(r => { doors[r] = G.ids.filter(i => i.role === r).map(i => i.name); });
+  return doors;
+}
+function allowedFor(door){ const p = buildPolicy(); return p[door] || []; }
+function updateStateChip(){
+  const el = $('#stateChip');
+  if(!G.ids.length){ el.textContent = 'galeri: boş'; return; }
+  const n = G.ids.reduce((s,i)=>s+i.templates.length,0);
+  el.textContent = 'galeri: ' + G.ids.length + ' kişi · ' + n + ' şablon · eşik ' + (G.threshold ? fmt(G.threshold) : '-') +
+    ' · indeks ' + G.store.size + (storeInSync() ? '' : ' (UYUŞMUYOR)');
+}
+function setTab(name){
+  if(name === 'donanim' && typeof renderHwStep === 'function') renderHwStep();
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+  ['donanim','galeri','politika','kamera'].forEach(t => {
+    const sec = $('#tab-' + t);
+    if(sec) sec.classList.toggle('hidden', t !== name);
+  });
+}
+document.querySelectorAll('#tabs button').forEach(b => {
+  b.addEventListener('click', () => { if(!b.disabled) setTab(b.dataset.tab); });
+});
+function enableTabs(){
+  document.querySelectorAll('#tabs button').forEach(b => { if(b.dataset.tab !== 'galeri' && b.dataset.tab !== 'donanim') b.disabled = false; });
+}
+
+function thresholdFrom(lists){
+  const owner = [], vecs = [];
+  lists.forEach((list, k) => list.forEach(v => { vecs.push(v); owner.push(k); }));
+  let maxImp = -1, pairs = 0;
+  for(let i=0;i<vecs.length;i++){
+    for(let j=i+1;j<vecs.length;j++){
+      if(owner[i] === owner[j]) continue;
+      const s = dot(vecs[i], vecs[j]);
+      pairs++;
+      if(s > maxImp) maxImp = s;
+    }
+  }
+  const n = lists.length;
+  if(pairs === 0){
+    return {threshold: 0.36, maxImp: null, pairs: 0, perComparison: null, perVisit: null, margin: 0, fallback: true};
+  }
+  const margin = 0.02;
+  const raw = maxImp + margin;
+  const threshold = Math.min(0.62, Math.max(0.28, raw));
+  const clamped = raw < 0.28 ? 'floor' : (raw > 0.62 ? 'ceil' : null);
+  const perComparison = 3 / pairs;
+  const perVisit = 1 - Math.pow(1 - perComparison, n);
+  return {threshold, maxImp, pairs, perComparison, perVisit, margin, fallback: false, clamped};
+}
+
+function refusalPass(ids, threshold, existing){
+  ids.forEach(id => { id.templates = []; id.refused = []; });
+  ids.forEach((id, k) => {
+    id.raw.forEach(item => {
+      if(!item.emb){ id.refused.push({src: item.src, reason: 'no_face'}); return; }
+      const own = id.templates.length ? Math.max.apply(null, id.templates.map(v => dot(v, item.emb))) : null;
+      let otherScore = null, otherWho = null;
+      const consider = (name, list) => {
+        list.forEach(v => {
+          const s = dot(v, item.emb);
+          if(otherScore === null || s > otherScore){ otherScore = s; otherWho = name; }
+        });
+      };
+      ids.forEach((o, j) => { if(j !== k) consider(o.name, o.templates); });
+      (existing || []).forEach(o => consider(o.name, o.templates));
+      let reason = null;
+      if(own !== null && own < 0.30) reason = 'own_affinity';
+      else if(threshold && otherScore !== null && otherScore >= threshold) reason = 'other_identity';
+      if(reason) id.refused.push({src: item.src, reason, own, otherScore, otherWho});
+      else id.templates.push(item.emb);
+    });
+  });
+}
+
+function roleSelect(id){
+  const sel = document.createElement('select');
+  ROLES.forEach(r => {
+    const o = document.createElement('option');
+    o.value = r; o.textContent = ROLE_TR[r] + ' (' + r + ')';
+    if(r === id.role) o.selected = true;
+    sel.appendChild(o);
+  });
+  sel.addEventListener('change', () => { id.role = sel.value; renderRoleSummary(); updateStateChip(); });
+  return sel;
+}
+
+function renderRoleSummary(){
+  const counts = {};
+  ROLES.forEach(r => counts[r] = G.ids.filter(i => i.role === r).length);
+  const parts = ROLES.map(r => ROLE_TR[r] + ' ' + counts[r]);
+  const el = $('#roleSummary');
+  if(el) el.textContent = 'roller: ' + parts.join(' · ');
+}
+
+/* ---------- roster: append, search, delete ---------- */
+let pending = null;   /* staged import: {ids, stats, skipped} */
+let query = '';
+
+function foldName(s){
+  return String(s).toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+}
+function matchesQuery(name){ return !query || foldName(name).indexOf(foldName(query)) >= 0; }
+
+function rowFor(id, onDrop){
+  const tr = document.createElement('tr');
+  if(id.refused.length) tr.className = 'refused';
+  const name = document.createElement('td');
+  name.textContent = id.name;
+  if(id.refused.length){
+    /* the red column is hidden on a phone; the count has to survive somewhere */
+    const m = document.createElement('span');
+    m.className = 'only-phone';
+    m.textContent = ' · ' + id.refused.length + ' red';
+    name.appendChild(m);
+  }
+  const tpl = document.createElement('td');
+  tpl.className = 'num'; tpl.textContent = id.templates.length;
+  const ref = document.createElement('td');
+  ref.className = 'num';
+  if(id.refused.length){
+    const why = {};
+    id.refused.forEach(r => { why[r.reason] = (why[r.reason] || 0) + 1; });
+    ref.textContent = id.refused.length + ' (' + Object.keys(why).map(k => k + ' ' + why[k]).join(', ') + ')';
+    ref.style.color = 'var(--signal)';
+  } else { ref.textContent = '-'; }
+  const role = document.createElement('td');
+  role.appendChild(roleSelect(id));
+  const act = document.createElement('td');
+  const b = document.createElement('button');
+  b.className = 'btn mini'; b.textContent = 'çıkar';
+  b.addEventListener('click', () => onDrop(id.name));
+  act.appendChild(b);
+  [name, tpl, ref, role, act].forEach(c => tr.appendChild(c));
+  return tr;
+}
+
+function fillTable(tbodySel, ids, onDrop, emptyText){
+  const tbody = $(tbodySel + ' tbody');
+  tbody.innerHTML = '';
+  const shown = ids.filter(i => matchesQuery(i.name));
+  if(!shown.length){
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = 5; td.className = 'note';
+    td.textContent = emptyText || 'eşleşen kişi yok';
+    tr.appendChild(td); tbody.appendChild(tr);
+    return 0;
+  }
+  shown.forEach(id => tbody.appendChild(rowFor(id, onDrop)));
+  return shown.length;
+}
+
+function renderTables(){
+  const total = G.ids.length;
+  const shown = fillTable('#galList', G.ids, removeIdentity, 'galeri boş');
+  $('#galCount').textContent = (query ? shown + '/' + total : total) + ' kişi';
+  $('#galThr').textContent = 'eşik ' + (G.threshold ? fmt(G.threshold) : '-');
+  $('#galListWrap').classList.toggle('hidden', total === 0);
+  if(pending) fillTable('#pendingList', pending.ids, dropPending, 'eşleşen kişi yok');
+  renderRoleSummary();
+  updateStateChip();
+}
+
+function randomRoles(ids){
+  ids.forEach(id => {
+    const x = Math.random();
+    let acc = 0, pick = ROLES[ROLES.length-1];
+    for(let i=0;i<ROLES.length;i++){ acc += ROLE_W[i]; if(x <= acc){ pick = ROLES[i]; break; } }
+    id.role = pick;
+  });
+  renderRoleSummary();
+}
+
+function recomputeThreshold(){
+  const stats = thresholdFrom(G.ids.map(i => i.templates));
+  G.stats = stats;
+  G.threshold = stats.threshold;
+  G.ready = G.ids.some(i => i.templates.length > 0);
+}
+
+function say(text){ $('#galMsg').textContent = text || ''; }
+
+/* mirrors 'yuz revoke': the removal prints the operating point before and after,
+   because a smaller gallery is a looser door (log 0297) */
+function removeIdentity(name){
+  const i = G.ids.findIndex(x => x.name === name);
+  if(i < 0) return;
+  const gone = G.ids[i];
+  const nBefore = G.ids.length, tGone = gone.templates.length, thrBefore = G.threshold;
+  /* the removal count from the store is the proof, as in uniface (store.remove returns it) */
+  const removed = G.store.remove('identity', gone.name);
+  G.ids.splice(i, 1);
+  recomputeThreshold();
+  if(G.ready){ renderPolicy(); enableTabs(); }
+  else { document.querySelectorAll('#tabs button').forEach(b => { if(b.dataset.tab !== 'galeri' && b.dataset.tab !== 'donanim') b.disabled = true; }); }
+  renderTables();
+  saveState();
+  say(gone.name + ' galeriden çıkarıldı · indeksten ' + removed + ' vektör silindi' + (removed !== tGone ? ' (BEKLENEN ' + tGone + ')' : '') + ' · N ' + nBefore + ' → ' + G.ids.length +
+      ' · eşik ' + fmt(thrBefore) + ' → ' + fmt(G.threshold) +
+      (G.ids.length && G.threshold < thrBefore ? ' · galeri küçüldü, kapı gevşedi' : ''));
+}
+
+function renderPending(){
+  if(!pending){ $('#pendingWrap').classList.add('hidden'); return; }
+  const out = pending.stats;
+  const skipped = pending.skipped || [];
+  const nAfter = G.ids.length + pending.ids.length;
+  $('#pendingNote').textContent = pending.ids.length + ' kişi içe alındı' +
+    (skipped.length ? ' · zaten galeride, atlandı: ' + skipped.join(', ') : '') +
+    ' · roller rastgele atandı, tablodan değiştirebilirsin';
+  $('#pendingThreshold').textContent = G.ids.length
+    ? 'şu an N=' + G.ids.length + ' · eşik ' + fmt(G.threshold) + '  →  eklersek N=' + nAfter + ' · eşik ' + fmt(out.threshold) +
+      (out.pairs ? ' (' + out.pairs.toLocaleString('tr-TR') + ' yabancı çift)' : '')
+    : 'galeri boş: ' + pending.ids.length + ' kişiyle kurulacak · eşik ' + fmt(out.threshold);
+  $('#applyPending').textContent = G.ids.length ? 'Galeriye ekle' : 'Galeriyi kur';
+}
+
+function applyPending(){
+  if(!pending) return;
+  if(!pending.ids.some(i => i.templates.length)){
+    err('#galError', 'hiçbir görüntüden şablon çıkmadı (yüz bulunamadı?) - bu kişiler eklenmedi');
+    return;
+  }
+  const first = G.ids.length === 0;
+  const added = pending.ids.length;
+  G.ids = G.ids.concat(pending.ids);
+  pending.ids.forEach(id => id.templates.forEach(v => G.store.add(v, {identity: id.name})));
+  pending = null;
+  $('#pendingWrap').classList.add('hidden');
+  recomputeThreshold();
+  enableTabs();
+  renderTables();
+  renderPolicy();
+  saveState();
+  if(first) setTab('politika');
+  else say(added + ' kişi eklendi · N=' + G.ids.length + ' · eşik ' + fmt(G.threshold));
+}
+
+function dropPending(name){
+  if(!pending) return;
+  const i = pending.ids.findIndex(x => x.name === name);
+  if(i < 0) return;
+  pending.ids.splice(i, 1);
+  if(!pending.ids.length){
+    pending = null;
+    $('#pendingWrap').classList.add('hidden');
+    say('sıra boşaltıldı: hiçbir şey eklenmedi');
+    return;
+  }
+  pending.stats = thresholdFrom(G.ids.map(x => x.templates).concat(pending.ids.map(x => x.templates)));
+  renderPending();
+  renderTables();
+  say('sıradan çıkarıldı · kalan ' + pending.ids.length + ' kişi');
+}
+
+/* ---------- camera enrolment: guided poses, one open camera ----------
+   The door rules are the same objects as the folder/archive path (refusalPass,
+   recomputeThreshold, saveState); this block only produces the templates.
+
+   Why a guide: one still gives one view, and the camera auto-exposes, so the first
+   frames are often dark or blurred. The guide asks for a frontal view and two
+   turns, so the stored templates cover more than one angle - and NOTHING is
+   written until the whole sequence is done, so an aborted run leaves the gallery
+   untouched. The camera stays open the whole time.
+
+   Head pose is a PROXY, not a 3D estimate: the nose offset from the eye midpoint,
+   normalised by the eye distance. Positive means the person turned to their own
+   left, because the video is not mirrored and a person's left is the image right. */
+/* Thresholds are calibrated, not guessed: on the sheared test frame the proxy reads
+   0.024 front, +0.073 and -0.024 for the two forced turns, so a frontal face already
+   sits at +-0.03 and an absolute target of 0.08 would never fire. Turns are therefore
+   measured RELATIVE to that person's own frontal reading, and the two turns must also
+   end up on opposite sides by yawSeparation. */
+const ENROLL = {
+  gapMs: 100, stepTimeoutMs: 15000, needStreak: 2,
+  templates: 4, diversity: 0.95, minFace: 64, minSharp: 6, minScore: 0.60,
+  yawFrontal: 0.06, yawDelta: 0.04, yawSeparation: 0.08, maxRoll: 25,
+  frontalSpread: 0.07, frontalSpreadLenient: 0.12,
+  borderDelta: 10, role: 'rnd',
+};
+/* The frontal step does NOT ask for yaw ~ 0. A real camera reads 0.15-0.25 for a
+   person who is looking at their own screen next to the webcam, and the landmark
+   nose offset carries its own bias; an absolute gate locks the step forever (the
+   first real attempt with |yaw| <= 0.06 never passed at a raw 0.20). The step now
+   anchors the person's OWN steady reading: keep the last samples, take the median
+   as the baseline, and ask only that the reading holds still. The turns that follow
+   are already relative to that baseline. */
+const GUIDE_STEPS = [
+  {key: 'front', label: 'önden', hint: 'düz bak, kameraya',
+   ok: () => true},
+  {key: 'left', label: 'sol', hint: 'yüzünü SOLA çevir',
+   ok: (pose, s) => (pose.yaw - baseYaw(s)) >= ENROLL.yawDelta},
+  {key: 'right', label: 'sağ', hint: 'yüzünü SAĞA çevir',
+   ok: (pose, s) => (pose.yaw - baseYaw(s)) <= -ENROLL.yawDelta},
+  {key: 'env', label: 'ortam', hint: 'başka bir yöne dön · arka plan değişsin', optional: true, ok: () => true},
+];
+
+function baseYaw(session){
+  return session && session.frontalYaw !== null && session.frontalYaw !== undefined ? session.frontalYaw : 0;
+}
+const enrollState = {stream: null, busy: false, session: null};
+
+function enrollSay(text, isError){
+  const el = $('#enrollMsg');
+  if(!el) return;
+  el.textContent = text || '';
+  el.style.color = isError ? 'var(--signal)' : '';
+}
+
+function enrollName(){
+  const el = $('#enrollName');
+  return el ? (el.value || '').trim().replace(/\s+/g, ' ') : '';
+}
+
+/* variance of the Laplacian on a 64x64 grey copy of the face box: a cheap blur meter */
+function sharpnessOf(source, box){
+  const sx = Math.max(0, Math.round(box[0])), sy = Math.max(0, Math.round(box[1]));
+  const sw = Math.max(1, Math.round(box[2] - box[0])), sh = Math.max(1, Math.round(box[3] - box[1]));
+  const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+  const cx = c.getContext('2d', {willReadFrequently: true});
+  cx.drawImage(source, sx, sy, sw, sh, 0, 0, 64, 64);
+  const d = cx.getImageData(0, 0, 64, 64).data;
+  const g = new Float32Array(64*64);
+  for(let i=0;i<g.length;i++) g[i] = 0.299*d[i*4] + 0.587*d[i*4+1] + 0.114*d[i*4+2];
+  let sum = 0, sum2 = 0, n = 0;
+  for(let y=1;y<63;y++) for(let x=1;x<63;x++){
+    const lap = 4*g[y*64+x] - g[(y-1)*64+x] - g[(y+1)*64+x] - g[y*64+x-1] - g[y*64+x+1];
+    sum += lap; sum2 += lap*lap; n++;
+  }
+  const mean = sum / n;
+  return Math.sqrt(Math.max(0, sum2/n - mean*mean));
+}
+
+/* kps is flat: [lx,ly, rx,ry, nx,ny, mlx,mly, mrx,mry] */
+function poseOf(kps){
+  if(!kps || kps.length < 6) return null;
+  const lx = kps[0], ly = kps[1], rx = kps[2], ry = kps[3], nx = kps[4], ny = kps[5];
+  const ex = (lx + rx) / 2, ey = (ly + ry) / 2;
+  const d = Math.hypot(rx - lx, ry - ly) || 1;
+  return {yaw: (nx - ex) / d, pitch: (ny - ey) / d,
+          roll: Math.atan2(ry - ly, rx - lx) * 180 / Math.PI, eye: d};
+}
+
+function median(a){
+  if(!a.length) return 0;
+  const s = a.slice().sort((x,y) => x-y), n = s.length;
+  return n % 2 ? s[(n-1)/2] : (s[n/2-1] + s[n/2]) / 2;
+}
+
+/* mean colour of the frame border, face box excluded: "did the background change" */
+function borderSignature(source, box, sw, sh){
+  const c = document.createElement('canvas'); c.width = 32; c.height = 32;
+  const cx = c.getContext('2d', {willReadFrequently: true});
+  cx.drawImage(source, 0, 0, sw, sh, 0, 0, 32, 32);
+  const d = cx.getImageData(0, 0, 32, 32).data;
+  const fx0 = Math.max(0, Math.min(31, Math.floor(32 * box[0] / sw)));
+  const fx1 = Math.max(0, Math.min(31, Math.ceil(32 * box[2] / sw)));
+  const fy0 = Math.max(0, Math.min(31, Math.floor(32 * box[1] / sh)));
+  const fy1 = Math.max(0, Math.min(31, Math.ceil(32 * box[3] / sh)));
+  let r = 0, g = 0, b = 0, n = 0;
+  for(let y=0;y<32;y++) for(let x=0;x<32;x++){
+    if(x >= fx0 && x <= fx1 && y >= fy0 && y <= fy1) continue;
+    const i = (y*32+x)*4;
+    r += d[i]; g += d[i+1]; b += d[i+2]; n++;
+  }
+  return n ? {r: r/n, g: g/n, b: b/n} : {r: 0, g: 0, b: 0};
+}
+
+function renderGuidePills(session){
+  const wrap = $('#enrollSteps');
+  if(!wrap) return;
+  wrap.classList.remove('hidden');
+  wrap.innerHTML = '';
+  const map = {idle: '', active: ' on', done: ' ok', skipped: ' sk'};
+  GUIDE_STEPS.forEach((step, i) => {
+    const pill = document.createElement('span');
+    const state = session ? session.steps[i] : 'idle';
+    pill.className = 'gpill' + (map[state] || '');
+    pill.textContent = (i+1) + ' · ' + step.label;
+    wrap.appendChild(pill);
+  });
+}
+
+function describeStep(index, step, shot, session){
+  const bits = ['adım ' + (index+1) + '/' + GUIDE_STEPS.length, step.hint];
+  if(!shot.quality){
+    bits.push('kalite düşük: yüz ' + Math.round(shot.side) + ' px (en az ' + ENROLL.minFace + ') · keskinlik ' +
+      shot.sharp.toFixed(1) + ' (en az ' + ENROLL.minSharp + ') · skor ' + fmt(shot.score));
+  }
+  if(shot.pose){
+    const delta = shot.pose.yaw - baseYaw(session);
+    if(step.key === 'front'){
+      bits.push('yaw ' + fmt(shot.pose.yaw) +
+        (shot.spread === undefined ? '' :
+         ' · taban ' + fmt(shot.base) + ' · yayılım ' + fmt(shot.spread) + ' (en çok ' + fmt(shot.limit || ENROLL.frontalSpread) + ')'));
+    } else {
+      bits.push('yaw ' + fmt(shot.pose.yaw) + ' · dönüş ' + fmt(delta));
+    }
+  }
+  if(shot.pose && !shot.upright) bits.push('baş eğik (roll ' + shot.pose.roll.toFixed(0) + '°)');
+  if(step.key === 'left') bits.push('hedef dönüş ≥ +' + fmt(ENROLL.yawDelta));
+  if(step.key === 'right') bits.push('hedef dönüş ≤ ' + fmt(-ENROLL.yawDelta));
+  if(step.key === 'env') bits.push(shot.delta === null ? 'önce bir kare al' :
+    'arka plan farkı ' + shot.delta.toFixed(1) + ' (en az ' + ENROLL.borderDelta + ')');
+  return bits.join(' · ');
+}
+
+function enrollSource(){ return SRC.name ? $('#enrollSrc') : $('#enrollVideo'); }
+async function enrollOpen(){
+  if(SRC.name){
+    if(currentHw !== 'backend' || !BE.ok){ enrollSay('RTSP kaynağı için arka uç bağlı olmalı', true); return; }
+    if(enrollState.stream) return;
+    try { await refreshSource($('#enrollSrc')); }
+    catch(e){ enrollSay('kaynak açılmadı: ' + (e.message || e), true); return; }
+    enrollState.stream = {getTracks: () => []};
+    $('#enrollVideo').classList.add('hidden');
+    $('#enrollSrc').classList.remove('hidden');
+    $('#enrollCam').textContent = 'Kamerayı kapat';
+    $('#enrollShot').disabled = false;
+    renderGuidePills(null);
+    enrollSay('kaynak ' + SRC.name + ' açık · kişiyi çerçeveye al, ad soyad yaz, "kameradan kaydet"');
+    /* live preview: refresh the canvas until the camera is closed (enrollment refreshes it itself while busy) */
+    (async () => {
+      while(enrollState.stream && SRC.name){
+        if(!enrollState.busy){ try { await refreshSource($('#enrollSrc')); } catch(e){ enrollSay('kaynak hatası: ' + (e.message || e), true); } }
+        await new Promise(r => setTimeout(r, 150));
+      }
+    })();
+    return;
+  }
+  if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){
+    enrollSay('bu tarayıcı kamera vermiyor · "kare yükle" yedeğini kullan', true); return;
+  }
+  if(enrollState.stream) return;
+  const tries = [
+    {video: {facingMode: 'user', width: {ideal: 640}, height: {ideal: 480}}, audio: false},
+    {video: true, audio: false},
+  ];
+  for(const constraints of tries){
+    try { enrollState.stream = await navigator.mediaDevices.getUserMedia(constraints); break; }
+    catch(e){ /* next constraint set */ }
+  }
+  if(!enrollState.stream){
+    enrollSay('kamera açılmadı (izin verilmedi mi?) · "kare yükle" yedeği çalışıyor', true); return;
+  }
+  const video = $('#enrollVideo');
+  video.srcObject = enrollState.stream;
+  video.classList.remove('hidden');
+  await video.play().catch(() => {});
+  $('#enrollCam').textContent = 'Kamerayı kapat';
+  $('#enrollShot').disabled = false;
+  renderGuidePills(null);
+  enrollSay('kamera açık · yüzünü çerçeveye al, ad soyad yaz, "kameradan kaydet" · ' +
+            GUIDE_STEPS.length + ' adım, hiçbiri tamamlanmadan hiçbir şey yazılmaz');
+}
+
+function enrollClose(){
+  if(enrollState.stream){ enrollState.stream.getTracks().forEach(t => t.stop()); enrollState.stream = null; }
+  const video = $('#enrollVideo');
+  if(video){ video.srcObject = null; video.classList.add('hidden'); }
+  const rs = $('#enrollSrc'); if(rs) rs.classList.add('hidden');
+  const cam = $('#enrollCam'); if(cam) cam.textContent = 'Kamerayı aç';
+  const shot = $('#enrollShot'); if(shot) shot.disabled = true;
+  const skip = $('#enrollSkip'); if(skip) skip.classList.add('hidden');
+  const abort = $('#enrollAbort'); if(abort) abort.classList.add('hidden');
+  const wrap = $('#enrollSteps'); if(wrap) wrap.classList.add('hidden');
+}
+
+async function enrollStep(session, step, index, canvas, cx){
+  const video = enrollSource();
+  const started = performance.now();
+  let streak = 0;
+  while(performance.now() - started < ENROLL.stepTimeoutMs){
+    if(session.cancel) return 'cancelled';
+    if(session.skip && index > 0) return 'skipped';
+    await new Promise(r => setTimeout(r, ENROLL.gapMs));
+    if(SRC.name){ try { await refreshSource(video); } catch(e){ enrollSay('kaynak hatası: ' + (e.message || e), true); continue; } }
+    cx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const res = await analyze(canvas, canvas.width, canvas.height);
+    const face = res.faces[0];
+    if(!face){ streak = 0; enrollSay('adım ' + (index+1) + '/' + GUIDE_STEPS.length + ' · ' + step.hint + ' · yüz yok'); continue; }
+    const side = Math.min(face.bbox[2] - face.bbox[0], face.bbox[3] - face.bbox[1]);
+    const sharp = sharpnessOf(canvas, face.bbox);
+    const pose = poseOf(face.kps);
+    const border = borderSignature(canvas, face.bbox, canvas.width, canvas.height);
+    const delta = session.border
+      ? (Math.abs(border.r - session.border.r) + Math.abs(border.g - session.border.g) + Math.abs(border.b - session.border.b)) / 3
+      : null;
+    const quality = face.score >= ENROLL.minScore && side >= ENROLL.minFace && sharp >= ENROLL.minSharp;
+    const upright = !pose || Math.abs(pose.roll) <= ENROLL.maxRoll;
+    const shot = {emb: face.emb, score: face.score, side, sharp, pose, border, delta, quality};
+    shot.upright = upright;
+    let ok = quality && upright;
+    if(step.key === 'front'){
+      if(!session.frontSamples) session.frontSamples = [];
+      if(ok && pose){
+        session.frontSamples.push(pose.yaw);
+        if(session.frontSamples.length > 12) session.frontSamples.shift();
+      }
+      const n = session.frontSamples.length;
+      const spread = n ? Math.max.apply(null, session.frontSamples) - Math.min.apply(null, session.frontSamples) : 99;
+      const lenient = performance.now() - started > ENROLL.stepTimeoutMs * 0.55;
+      const limit = lenient ? ENROLL.frontalSpreadLenient : ENROLL.frontalSpread;
+      shot.base = n ? median(session.frontSamples) : 0;
+      shot.spread = spread;
+      shot.limit = limit;
+      ok = ok && !!pose && n >= 4 && spread <= limit;
+    } else if(step.key === 'env'){
+      ok = ok && delta !== null && delta >= ENROLL.borderDelta;
+    } else if(pose){
+      ok = ok && step.ok(pose, session);
+    } else {
+      ok = false;
+    }
+    enrollSay(describeStep(index, step, shot, session));
+    if(ok){
+      streak++;
+      if(streak >= ENROLL.needStreak){
+        session.shots.push(shot);
+        session.border = border;
+        if(step.key === 'front') session.frontalYaw = shot.base;
+        return 'done';
+      }
+    } else {
+      streak = 0;
+    }
+  }
+  return null;
+}
+
+async function enrollCommit(session){
+  const kept = [];
+  for(const shot of session.shots){
+    if(kept.length >= ENROLL.templates) break;
+    if(kept.some(k => dot(k.emb, shot.emb) >= ENROLL.diversity)) continue;
+    kept.push(shot);
+  }
+  if(!session.shots.length){ enrollSay('hiç kare alınamadı · hiçbir şey yazılmadı', true); return; }
+  if(!kept.length){ enrollSay('kareler birbirinin aynısı sayıldı · hiçbir şey yazılmadı', true); return; }
+  const turned = kept.filter(k => k.pose).map(k => k.pose.yaw - baseYaw(session));
+  if(turned.length >= 2 && Math.max.apply(null, turned) - Math.min.apply(null, turned) < ENROLL.yawSeparation){
+    enrollSay('dönüşler birbirinden ayrışmadı (en geniş fark ' + fmt(Math.max.apply(null, turned) - Math.min.apply(null, turned)) +
+              ', en az ' + fmt(ENROLL.yawSeparation) + ') · hiçbir şey yazılmadı, daha belirgin çevir', true);
+    return;
+  }
+  const id = {name: session.name, role: session.role, raw: [], templates: [], refused: []};
+  kept.forEach((shot, i) => id.raw.push({src: 'kamera ' + (i+1), emb: shot.emb}));
+  const base = G.ids.map(i => i.templates);
+  let stats = thresholdFrom(base.concat(id.raw.map(r => r.emb)));
+  refusalPass([id], stats.threshold, G.ids);
+  stats = thresholdFrom(base.concat([id.templates]));
+  if(!id.templates.length){
+    const why = id.refused.map(r => r.reason === 'own_affinity'
+      ? 'kendi yakınlığı ' + fmt(r.own) + ' < 0,30'
+      : (r.otherWho || 'başka kişi') + ' ile ' + fmt(r.otherScore) + ' ≥ eşik ' + fmt(stats.threshold));
+    enrollSay('reddedildi: ' + why.join(' · ') + ' · hiçbir şey yazılmadı', true);
+    return;
+  }
+  const nBefore = G.ids.length, thrBefore = G.threshold;
+  G.ids.push(id);
+  recomputeThreshold();
+  enableTabs();
+  renderTables();
+  renderPolicy();
+  await saveState();
+  const poses = kept.map(k => k.pose ? fmt(k.pose.yaw) : '-').join(' / ');
+  say(session.name + ' eklendi · ' + id.templates.length + ' şablon · rol ' + ROLE_TR[id.role] +
+      ' · N ' + nBefore + ' → ' + G.ids.length + ' · eşik ' + fmt(thrBefore) + ' → ' + fmt(G.threshold) +
+      ' · yaw ' + poses + ' · ' + ((performance.now() - session.started)/1000).toFixed(1) + ' s');
+  enrollSay('"' + session.name + '" galeriye eklendi · ' + id.templates.length + ' şablon' +
+            (id.refused.length ? ' · ' + id.refused.length + ' kare reddedildi' : '') +
+            ' · kamera açık: başka biri için adını yaz');
+  $('#enrollName').value = '';
+}
+
+async function enrollGuided(){
+  if(enrollState.busy) return;
+  const name = enrollName();
+  if(!name || name.split(' ').length < 2){ enrollSay('ad ve soyad yaz (ör. Ada Yılmaz)', true); return; }
+  if(G.ids.some(i => foldName(i.name) === foldName(name))){
+    enrollSay('"' + name + '" zaten galeride · başka ad kullan ya da önce çıkar', true); return;
+  }
+  if(pending){ enrollSay('sırada bekleyen kişiler var: önce "galeriye ekle" ya da vazgeç', true); return; }
+  if(!enrollState.stream){ enrollSay('önce kamerayı aç', true); return; }
+  if(currentHw === 'backend' ? !BE.ok : !(det && rec && loadedSet === currentSet)){
+    enrollSay('modeller yükleniyor…');
+    try { await loadModels(); } catch(e){ enrollSay('model hatası: ' + (e.message || e), true); return; }
+  }
+  const video = enrollSource();
+  const canvas = document.createElement('canvas');
+  canvas.width = video.videoWidth || 640;
+  canvas.height = video.videoHeight || 480;
+  const cx = canvas.getContext('2d', {willReadFrequently: true});
+  const session = {name, role: ENROLL.role, shots: [], steps: [], cancel: false, skip: false,
+                   border: null, frontSamples: [], frontalYaw: null, started: performance.now()};
+  session.steps = GUIDE_STEPS.map(() => 'idle');
+  enrollState.session = session;
+  enrollState.busy = true;
+  $('#enrollShot').disabled = true;
+  $('#enrollSkip').classList.remove('hidden');
+  $('#enrollAbort').classList.remove('hidden');
+  renderGuidePills(session);
+  try {
+    for(let i=0;i<GUIDE_STEPS.length;i++){
+      if(session.cancel) break;
+      if(session.skip && i > 0){ session.steps[i] = 'skipped'; renderGuidePills(session); continue; }
+      const step = GUIDE_STEPS[i];
+      session.steps[i] = 'active';
+      renderGuidePills(session);
+      const got = await enrollStep(session, step, i, canvas, cx);
+      if(got === 'cancelled') break;
+      if(got === 'skipped'){ session.steps[i] = 'skipped'; renderGuidePills(session); continue; }
+      if(!got){
+        session.steps[i] = 'idle';
+        renderGuidePills(session);
+        if(step.optional){ session.steps[i] = 'skipped'; renderGuidePills(session); continue; }
+        enrollSay('adım "' + step.label + '" tamamlanmadı · ışık, mesafe ya da dönüş yetersiz · ' +
+                  'hiçbir şey yazılmadı, tekrar dene', true);
+        return;
+      }
+      session.steps[i] = 'done';
+      renderGuidePills(session);
+    }
+    if(session.cancel){ enrollSay('iptal · hiçbir şey galeriye yazılmadı', true); return; }
+    if(!session.shots.length){ enrollSay('hiç kare alınamadı · hiçbir şey yazılmadı', true); return; }
+    await enrollCommit(session);
+  } finally {
+    enrollState.session = null;
+    enrollState.busy = false;
+    $('#enrollShot').disabled = !enrollState.stream;
+    $('#enrollSkip').classList.add('hidden');
+    $('#enrollAbort').classList.add('hidden');
+  }
+}
+
+/* ---------- folder import ---------- */
+async function pickFolder(){
+  if(!window.showDirectoryPicker){
+    throw new Error('Bu tarayıcı klasör seçimini desteklemiyor (Chrome/Brave gerekir).');
+  }
+  return await window.showDirectoryPicker({mode:'read'});
+}
+
+async function collectIdentities(dir, cap, perId, skipNames, random){
+  const dirs = [], skipped = [];
+  for await (const entry of dir.entries()){
+    const [name, handle] = entry;
+    if(handle.kind !== 'directory') continue;
+    if(skipNames.has(name)){ skipped.push(name); continue; }
+    dirs.push({name, handle});
+  }
+  dirs.sort((a,b) => a.name.localeCompare(b.name));
+  if(random) shuffle(dirs);
+  const take = dirs.slice(0, cap);
+  const list = [];
+  for(const d of take){
+    const files = [];
+    for await (const entry of d.handle.entries()){
+      const [fname, fh] = entry;
+      if(fh.kind === 'file' && /\.(jpe?g|png|webp|bmp)$/i.test(fname)) files.push({fname, fh});
+    }
+    files.sort((a,b) => a.fname.localeCompare(b.fname));
+    list.push({name: d.name, files: files.slice(0, perId)});
+  }
+  return {list, skipped: skipped.sort((a,b) => a.localeCompare(b))};
+}
+
+
+async function embedGroups(groups, skipped){
+  const totalImages = groups.reduce((s,g) => s + g.files.length, 0);
+  err('#galError', '');
+  $('#galProgress').classList.remove('hidden');
+  let done = 0;
+  const started = performance.now();
+  const ids = [];
+  const CONC = currentHw === 'backend' ? 3 : 1;   /* WASM is single-threaded: no gain from overlap */
+  const jobs = [];
+  for(const g of groups){
+    const id = {name: g.name, role: ROLES[Math.floor(Math.random()*ROLES.length)], raw: [], templates: [], refused: []};
+    ids.push(id);
+    g.files.forEach((f, n) => jobs.push({id, f, n}));
+    id.raw.length = g.files.length;
+  }
+  let next = 0;
+  async function worker(){
+    while(next < jobs.length){
+      const {id, f, n} = jobs[next++];
+      try {
+        const file = await f.fh.getFile();
+        const bmp = await createImageBitmap(file);
+        const res = await analyze(bmp, bmp.width, bmp.height);
+        // still photo: the target is the face nearest the image centre, not the largest (group photos)
+        const cx0 = bmp.width/2, cy0 = bmp.height/2;
+        const face = res.faces.slice().sort((p,q) => Math.hypot((p.bbox[0]+p.bbox[2])/2-cx0,(p.bbox[1]+p.bbox[3])/2-cy0) - Math.hypot((q.bbox[0]+q.bbox[2])/2-cx0,(q.bbox[1]+q.bbox[3])/2-cy0))[0] || null;
+        id.raw[n] = {src: f.fname, emb: face ? face.emb : null};
+        if(bmp.close) bmp.close();
+      } catch(e){
+        id.raw[n] = {src: f.fname, emb: null};
+      }
+      done++;
+      const perImg = (performance.now() - started) / done;
+      $('#galBar').style.width = (100*done/Math.max(1,totalImages)) + '%';
+      $('#galInfo').textContent = done + '/' + totalImages + ' görüntü · ' + fmt(perImg/1000, 2) + ' s/görüntü · kalan ~' +
+        Math.round(perImg*(totalImages-done)/1000) + ' s' + (CONC > 1 ? ' · ' + CONC + ' paralel' : '');
+    }
+  }
+  await Promise.all(Array.from({length: CONC}, worker));
+  $('#galInfo').textContent = 'gömme bitti: ' + done + ' görüntü, ' + ids.length + ' kişi · ' +
+    (G.ids.length ? 'galeriye eklenecek' : 'galeri kurulacak');
+  /* the threshold belongs to the whole gallery, so the preview is computed on the combined set */
+  const base = G.ids.map(i => i.templates);
+  let stats = thresholdFrom(base.concat(ids.map(i => i.raw.map(r => r.emb).filter(Boolean))));
+  refusalPass(ids, stats.threshold, G.ids);
+  stats = thresholdFrom(base.concat(ids.map(i => i.templates)));
+  pending = {ids, stats, skipped: skipped || []};
+  $('#pendingWrap').classList.remove('hidden');
+  renderPending();
+  renderTables();
+  return {ids, stats};
+}
+
+function groupsFromEntries(entries, cap, perId, skip, random){
+  const byId = new Map(), skipped = [];
+  for(const e of entries){
+    const parts = e.path.split('/').filter(Boolean);
+    if(parts.length < 2) continue;
+    const id = parts[parts.length - 2];
+    if(skip.has(id)){ if(skipped.indexOf(id) < 0) skipped.push(id); continue; }
+    if(!byId.has(id)) byId.set(id, []);
+    byId.get(id).push(e);
+  }
+  let ids = Array.from(byId.keys()).sort((a,b) => a.localeCompare(b));
+  if(random) shuffle(ids);
+  ids = ids.slice(0, cap);
+  const list = ids.map(name => {
+    const files = byId.get(name).slice().sort((a,b) => a.path.localeCompare(b.path)).slice(0, perId);
+    return {name, files: files.map(e => ({fname: e.path.split('/').pop(), fh: {getFile: e.getFile}}))};
+  });
+  return {list, skipped: skipped.sort((a,b) => a.localeCompare(b))};
+}
+function groupsFromFileList(fileList, cap, perId, skip, random){
+  const entries = Array.from(fileList).map(f => ({path: f.webkitRelativePath || f.name, getFile: async () => f}));
+  return groupsFromEntries(entries, cap, perId, skip, random);
+}
+function importSettings(){
+  return {
+    cap: Math.max(1, Number($('#capN').value) || 20),
+    perId: Math.max(1, Math.min(8, Number($('#perId').value) || 3)),
+    skip: new Set(G.ids.map(i => i.name)),
+    random: $('#randomPick').checked
+  };
+}
+
+async function importFolder(){
+  err('#galError', '');
+  if(!window.showDirectoryPicker){
+    /* sync on purpose: a click that follows an await loses the user gesture and the picker never opens */
+    $('#dirInput').value = '';
+    $('#dirInput').click();
+    return;
+  }
+  try { await loadModels(); } catch(e){ err('#galError', String(e && e.message ? e.message : e)); return; }
+  try {
+    const s = importSettings();
+    const dir = await pickFolder();
+    const got = await collectIdentities(dir, s.cap, s.perId, s.skip, s.random);
+    if(!got.list.length){
+      err('#galError', got.skipped.length
+        ? 'seçimdeki kişilerin hepsi zaten galeride: ' + got.skipped.join(', ')
+        : 'seçilen klasörde kişi klasörü bulunamadı (her kişi bir alt klasör)');
+      return;
+    }
+    await embedGroups(got.list, got.skipped);
+  } catch(e){
+    err('#galError', String(e && e.message ? e.message : e));
+  }
+}
+
+/* test hook: the picker cannot be automated, so the pipeline behind it can be fed directly */
+window.__testImport = async (spec) => {
+  await loadModels();
+  const groups = [];
+  for(const s of spec){
+    const files = [];
+    for(const u of s.urls){
+      const blob = await (await fetch(u)).blob();
+      const name = u.split('/').pop();
+      files.push({fname: name, fh: {getFile: async () => new File([blob], name)}});
+    }
+    groups.push({name: s.name, files});
+  }
+  const out = await embedGroups(groups, []);
+  return {
+    ids: out.ids.map(i => ({name: i.name, role: i.role, tpl: i.templates.length, refused: i.refused.length})),
+    threshold: out.stats.threshold, pairs: out.stats.pairs, maxImp: out.stats.maxImp,
+    pending: !!pending
+  };
+};
+
+function updatePickModeHint(){
+  const el = $('#pickMode');
+  if(!el) return;
+  el.textContent = 'arşiv (.zip / .tar.gz) ya da klasör seç: her alt klasör bir kişi, içindeki görüntüler o kişinin örnekleri' +
+    (window.showDirectoryPicker ? '' : ' · bu tarayıcıda klasör API\'si kapalı, klasör yolu dosya girdisinden çalışır');
+}
+$('#dirInput').addEventListener('change', async (ev) => {
+  const files = Array.from(ev.target.files || []);
+  ev.target.value = '';
+  if(!files.length) return;
+  const s = importSettings();
+  try {
+    await loadModels();
+    const got = groupsFromFileList(files, s.cap, s.perId, s.skip, s.random);
+    if(!got.list.length){
+      err('#galError', got.skipped.length
+        ? 'seçimdeki kişilerin hepsi zaten galeride: ' + got.skipped.join(', ')
+        : 'seçilen klasörde kişi klasörü yok (her kişi bir alt klasör)');
+      return;
+    }
+    await embedGroups(got.list, got.skipped);
+  } catch(e){
+    err('#galError', String(e && e.message ? e.message : e));
+  }
+});
+
+window.__testFileList = (pairs, cap, perId, skipArr, random) => {
+  const files = pairs.map(p => {
+    const f = new File([new Blob(['x'], {type:'image/jpeg'})], p.split('/').pop(), {type:'image/jpeg'});
+    Object.defineProperty(f, 'webkitRelativePath', {value: p});
+    return f;
+  });
+  const got = groupsFromFileList(files, cap || 10, perId || 2, new Set(skipArr || []), !!random);
+  return {list: got.list.map(g => ({name: g.name, files: g.files.map(f => f.fname)})), skipped: got.skipped};
+};
+
+
+/* ---------- archives: .zip and .tar(.gz) instead of folder handles ---------- */
+const ARCHIVE_IMG = /\.(jpe?g|png|webp|bmp)$/i;
+
+function u16(b, o){ return b[o] | (b[o+1] << 8); }
+function u32(b, o){ return (b[o] | (b[o+1] << 8) | (b[o+2] << 16) | (b[o+3] << 24)) >>> 0; }
+
+async function inflateRaw(bytes){
+  const ds = new DecompressionStream('deflate-raw');
+  const stream = new Blob([bytes]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function gunzipAll(bytes){
+  const ds = new DecompressionStream('gzip');
+  const stream = new Blob([bytes]).stream().pipeThrough(ds);
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+async function zipIndex(file){
+  const tailLen = Math.min(file.size, 66000);
+  const tail = new Uint8Array(await file.slice(file.size - tailLen).arrayBuffer());
+  let eocd = -1;
+  for(let i = tail.length - 22; i >= 0; i--){ if(u32(tail, i) === 0x06054b50){ eocd = i; break; } }
+  if(eocd < 0) throw new Error('zip dizini bulunamadı (bozuk ya da zip değil)');
+  const count = u16(tail, eocd + 10);
+  const cdOff = u32(tail, eocd + 16);
+  const cd = new Uint8Array(await file.slice(cdOff, cdOff + u32(tail, eocd + 12)).arrayBuffer());
+  const dec = new TextDecoder();
+  const out = [];
+  let p = 0;
+  for(let i=0;i<count;i++){
+    if(u32(cd, p) !== 0x02014b50) break;
+    const nameLen = u16(cd, p + 28), extraLen = u16(cd, p + 30), commentLen = u16(cd, p + 32);
+    out.push({
+      name: dec.decode(cd.subarray(p + 46, p + 46 + nameLen)),
+      method: u16(cd, p + 10),
+      compSize: u32(cd, p + 20),
+      localOff: u32(cd, p + 42)
+    });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+async function zipEntryBytes(file, entry){
+  const head = new Uint8Array(await file.slice(entry.localOff, entry.localOff + 30).arrayBuffer());
+  if(u32(head, 0) !== 0x04034b50) throw new Error('zip yerel başlık bozuk: ' + entry.name);
+  const start = entry.localOff + 30 + u16(head, 26) + u16(head, 28);
+  const raw = new Uint8Array(await file.slice(start, start + entry.compSize).arrayBuffer());
+  if(entry.method === 0) return raw;
+  if(entry.method === 8) return await inflateRaw(raw);
+  throw new Error('desteklenmeyen sıkıştırma (yöntem ' + entry.method + '): ' + entry.name);
+}
+
+function tarEntries(buf){
+  const dec = new TextDecoder();
+  const out = [];
+  let p = 0;
+  while(p + 512 <= buf.length){
+    const name = dec.decode(buf.subarray(p, p + 100)).replace(/\0.*$/, '');
+    if(!name) break;
+    const size = parseInt(dec.decode(buf.subarray(p + 124, p + 136)).replace(/\0.*$/, '').trim(), 8) || 0;
+    const type = buf[p + 156];
+    const prefix = dec.decode(buf.subarray(p + 345, p + 500)).replace(/\0.*$/, '');
+    const full = prefix ? prefix + '/' + name : name;
+    const dataStart = p + 512;
+    if(type === 0 || type === 48) out.push({name: full, size, dataStart});
+    p = dataStart + Math.ceil(size / 512) * 512;
+  }
+  return out;
+}
+
+function archiveEntriesZip(file, index){
+  return index.filter(e => !e.name.endsWith('/') && ARCHIVE_IMG.test(e.name)).map(e => ({
+    path: e.name,
+    getFile: async () => new File([await zipEntryBytes(file, e)], e.name.split('/').pop(), {type: 'image/jpeg'})
+  }));
+}
+function archiveEntriesTar(buf, list){
+  return list.filter(e => ARCHIVE_IMG.test(e.name)).map(e => ({
+    path: e.name,
+    getFile: async () => new File([buf.subarray(e.dataStart, e.dataStart + e.size)],
+                                   e.name.split('/').pop(), {type: 'image/jpeg'})
+  }));
+}
+
+function pickArchive(){
+  $('#archiveInput').value = '';
+  $('#archiveInput').click();
+}
+
+async function importArchive(file){
+  err('#galError', '');
+  try {
+    await loadModels();
+    const s = importSettings();
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const isZip = head[0] === 0x50 && head[1] === 0x4b;
+    const isGz = head[0] === 0x1f && head[1] === 0x8b;
+    let entries;
+    if(isZip){
+      entries = archiveEntriesZip(file, await zipIndex(file));
+    } else if(isGz || /\.tar$/i.test(file.name)){
+      if(file.size > 200 * 1024 * 1024) throw new Error('arşiv 200 MB üzeri: daha küçük parçalara böl');
+      let buf = new Uint8Array(await file.arrayBuffer());
+      if(isGz) buf = await gunzipAll(buf);
+      entries = archiveEntriesTar(buf, tarEntries(buf));
+    } else {
+      throw new Error('tanınmayan arşiv: .zip, .tar ya da .tar.gz seç');
+    }
+    if(!entries.length) throw new Error('arşivde görüntü dosyası yok');
+    const got = groupsFromEntries(entries, s.cap, s.perId, s.skip, s.random);
+    if(!got.list.length){
+      throw new Error(got.skipped.length
+        ? 'arşivdeki kişilerin hepsi zaten galeride: ' + got.skipped.join(', ')
+        : 'arşivde kişi klasörü yok (her kişi bir alt klasör olmalı)');
+    }
+    await embedGroups(got.list, got.skipped);
+  } catch(e){
+    err('#galError', String(e && e.message ? e.message : e));
+  }
+}
+
+$('#archiveInput').addEventListener('change', (ev) => {
+  const file = (ev.target.files || [])[0];
+  ev.target.value = '';
+  if(file) importArchive(file);
+});
+
+/* test hook: same path as the file input, fed from a URL so the archive reader can be verified */
+window.__testArchive = async (url, cap, perId) => {
+  const blob = await (await fetch(url)).blob();
+  const file = new File([blob], url.split('/').pop(), {type: blob.type});
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  const isZip = head[0] === 0x50 && head[1] === 0x4b;
+  const isGz = head[0] === 0x1f && head[1] === 0x8b;
+  let entries;
+  if(isZip) entries = archiveEntriesZip(file, await zipIndex(file));
+  else if(isGz || /\.tar$/i.test(file.name)){
+    let buf = new Uint8Array(await file.arrayBuffer());
+    if(isGz) buf = await gunzipAll(buf);
+    entries = archiveEntriesTar(buf, tarEntries(buf));
+  } else throw new Error('tanınmayan arşiv');
+  const got = groupsFromEntries(entries, cap || 999, perId || 2, new Set(G.ids.map(i => i.name)), false);
+  return {
+    entries: entries.length,
+    groups: got.list.map(g => ({name: g.name, files: g.files.length})),
+    skipped: got.skipped
+  };
+};
+/* test hook: the roster operations (search, delete, pending) read back as numbers */
+window.__testRoster = () => ({
+  ids: G.ids.map(i => i.name + ':' + i.templates.length + ':' + i.role),
+  names: G.ids.map(i => i.name),
+  threshold: G.threshold, pairs: G.stats ? G.stats.pairs : null,
+  ready: G.ready,
+  pending: pending ? pending.ids.map(i => i.name) : null,
+  pendingNote: pending ? $('#pendingNote').textContent : '',
+  pendingThreshold: pending ? $('#pendingThreshold').textContent : '',
+  showing: document.querySelectorAll('#galList tbody tr .btn.mini').length,
+  chip: $('#galCount').textContent,
+  thrChip: $('#galThr').textContent,
+  msg: $('#galMsg').textContent
+});
+
+/* ---------- confirm, policy, persistence ---------- */
+function renderPolicy(){
+  const withTpl = G.ids.filter(i => i.templates.length > 0);
+  const tplCount = withTpl.reduce((s,i) => s + i.templates.length, 0);
+  const s = G.stats || {};
+  const sum = $('#polSummary');
+  const card = (k, v, note) => '<div class="card"><div class="kv">' + k + '</div><div class="big">' + v +
+      '</div><div class="note">' + (note || '') + '</div></div>';
+  sum.innerHTML =
+    card('kişi', G.ids.length, withTpl.length + ' tanesi şablonlu') +
+    card('şablon', tplCount, 'kişi başı ort. ' + (G.ids.length ? fmt(tplCount/G.ids.length, 1) : '0')) +
+    card('eşik', fmt(G.threshold), 'yabancı çift dağılımından') +
+    card('yabancı çift', s.pairs ? s.pairs.toLocaleString('tr-TR') : '-', s.maxImp === null ? 'tek kişi: dağılım yok' : 'en yüksek ' + fmt(s.maxImp)) +
+    card('ziyaret başına FPIR', (s.perVisit && s.pairs >= 5000) ? '%' + fmt(s.perVisit*100, 2) : '—',
+         (s.pairs >= 5000) ? 'N=' + G.ids.length + ' için üst sınır' : 'P küçük: sınır bilgi taşımıyor');
+
+  const doors = buildPolicy();
+  const box = $('#polDoors');
+  box.innerHTML = '';
+  Object.keys(doors).forEach(name => {
+    const members = doors[name];
+    const d = document.createElement('div');
+    d.className = 'card';
+    const head = document.createElement('div');
+    head.className = 'kv';
+    head.textContent = name + ' · ' + members.length + ' kişi';
+    const list = document.createElement('div');
+    list.style.marginTop = '8px';
+    list.style.display = 'flex';
+    list.style.flexWrap = 'wrap';
+    list.style.gap = '5px';
+    members.slice(0, 24).forEach(m => {
+      const c = document.createElement('span');
+      c.className = 'pill';
+      c.textContent = m;
+      list.appendChild(c);
+    });
+    if(members.length > 24){
+      const more = document.createElement('span');
+      more.className = 'pill';
+      more.textContent = '+' + (members.length - 24);
+      list.appendChild(more);
+    }
+    d.appendChild(head); d.appendChild(list);
+    box.appendChild(d);
+  });
+
+  const thr = $('#thrBox');
+  if(!s.pairs){
+    thr.innerHTML = '<div class="note">Bu galeride yabancı çift yok (tek kişi): eşik sabit ' + fmt(G.threshold) +
+      ' alındı. İkinci kişiyi ekleyince dağılım oluşur ve eşik veriden gelir.</div>';
+  } else {
+    thr.innerHTML =
+      '<div class="note">Eşik, galerideki <b>farklı kişilerin</b> tüm şablon çiftlerinin kosinüs skorlarından geliyor: ' +
+      s.pairs.toLocaleString('tr-TR') + ' çift tarandı, en yüksek yabancı skor <b>' + fmt(s.maxImp) +
+      '</b>, üstüne ' + fmt(s.margin, 2) + ' marj eklendi → <b>' + fmt(G.threshold) + '</b>.' +
+      '<br>Bu eşikte hiçbir yabancı çift geçmediği için karşılaştırma başına FPIR üst sınırı 3/P = ' + s.perComparison.toExponential(1) +
+      (s.pairs >= 5000 ? '; N=' + G.ids.length + ' kişilik bir ziyarette bu ~%' + fmt(s.perVisit*100, 2) + ' demek (1-(1-p)^N).' : '; ziyaret başına karşılığı yazılmıyor, P buna yetmiyor.') +
+      '<br>CLI tablosunda aynı büyüklük için N=300 satırı 0,308; buradaki eşik senin galerinin kendi dağılımından çıktı, ikisi aynı işi farklı örnekle yapıyor.' +
+      (s.pairs < 5000 ? '<br><b>Not:</b> yabancı çift sayısı P=' + s.pairs + ' çok küçük; üçler kuralıyla üst sınır 3/P = ' +
+        s.perComparison.toExponential(1) + ' çıkıyor, bu istatistiksel olarak bilgi taşımıyor. Kullanılabilir bir sınır için binlerce çift gerekir — 300 kişilik bir galeride ~180.000 çift olur.' : '') +
+      (s.clamped === 'floor' ? '<br><b>Not:</b> bu galeride yabancı çift sayısı az (P=' + s.pairs + '), dağılımın kuyruğu kısa: en yüksek yabancı skor + marj tabanın (0,28) altında kaldı, eşik tabandan alındı. Kişi sayısı arttıkça taban devreden çıkar ve eşik veriden gelir.' : '') +
+      '</div>';
+  }
+  updateStateChip();
+}
+
+const DB_NAME = 'yuz-uniface-client';   /* not 'yuz-playground': IndexedDB is per origin, and those vectors are another model's */
+function idb(){
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => { req.result.createObjectStore('kv'); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function saveState(){
+  try {
+    const db = await idb();
+    const payload = {
+      threshold: G.threshold, stats: G.stats, ready: G.ready, store: G.store.toJSON(),
+      ids: G.ids.map(i => ({name: i.name, role: i.role,
+        templates: i.templates.map(t => Array.from(t)),
+        refused: i.refused.map(r => ({src: r.src, reason: r.reason}))}))
+    };
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').put(payload, 'gallery:' + currentSet);
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+  } catch(e){ /* kalıcılık başarısız olsa da akış durmaz */ }
+}
+async function loadState(){
+  try {
+    const db = await idb();
+    const payload = await new Promise((resolve, reject) => {
+      const tx = db.transaction('kv', 'readonly');
+      const req = tx.objectStore('kv').get('gallery:' + currentSet);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    if(!payload || !payload.ids || !payload.ids.length) return false;
+    G.ids = payload.ids.map(i => ({name: i.name, role: i.role,
+      templates: (i.templates || []).map(t => new Float32Array(t)),
+      refused: i.refused || [], raw: []}));
+    G.threshold = payload.threshold || 0;
+    G.stats = payload.stats || null;
+    G.ready = !!payload.ready;
+    /* prefer the saved index; if it is missing or disagrees with the templates, rebuild it */
+    let loaded = false;
+    try { loaded = G.store.load(payload.store); } catch(e){ loaded = false; }
+    if(!loaded || !storeInSync()) rebuildStore();
+    renderTables();
+    if(G.ready){ enableTabs(); renderPolicy(); }
+    return true;
+  } catch(e){ return false; }
+}
+async function clearState(){
+  G.ids = []; G.threshold = 0; G.stats = null; G.ready = false; G.store.clear();
+  pending = null; query = '';
+  $('#pendingWrap').classList.add('hidden');
+  $('#galMsg').textContent = '';
+  err('#galError', '');
+  $('#idSearch').value = '';
+  document.querySelectorAll('#tabs button').forEach(b => { if(b.dataset.tab !== 'galeri' && b.dataset.tab !== 'donanim') b.disabled = true; });
+  setTab('galeri');
+  renderTables();
+  try {
+    const db = await idb();
+    await new Promise((resolve) => {
+      const tx = db.transaction('kv', 'readwrite');
+      tx.objectStore('kv').delete('gallery');
+      tx.oncomplete = resolve; tx.onerror = resolve;
+    });
+  } catch(e){}
+}
+
+/* ---------- gate decision (port of gallery.decide_visit) ---------- */
+function decideVisit(frames, allowed){
+  const votes = {};
+  frames.forEach(f => { if(f.above) votes[f.name] = (votes[f.name] || 0) + 1; });
+  let winner = null, count = 0;
+  Object.keys(votes).forEach(k => { if(votes[k] > count){ winner = k; count = votes[k]; } });
+  if(winner === null){
+    return {decision:'deny', reason:'below_threshold', identity:null, votes:0, n:frames.length, identified:false};
+  }
+  if(count*2 <= frames.length){
+    return {decision:'deny', reason:'no_majority', identity:winner, votes:count, n:frames.length, identified:false};
+  }
+  if(allowed && allowed.indexOf(winner) === -1){
+    return {decision:'deny', reason:'not_authorized', identity:winner, votes:count, n:frames.length, identified:true};
+  }
+  return {decision:'allow', reason:'majority', identity:winner, votes:count, n:frames.length, identified:true};
+}
+function bestMatch(emb){
+  /* threshold below any cosine: we want the best row and its score either way,
+     the door threshold is applied by the caller (decideVisit) */
+  if(!G.store.size) return {name: null, score: -2};
+  const hit = G.store.search(emb, -2);
+  return {name: hit.metadata ? hit.metadata.identity : null, score: hit.similarity};
+}
+
+/* ---------- camera and the result card ---------- */
+const cam = {running:false, stream:null, frames:[], start:0, recStart:null, timer:null, last:null};
+
+function hud(state, detail){
+  const s = $('#hudState'), d = $('#hudDetail');
+  if(s) s.textContent = state;
+  if(d) d.innerHTML = detail || '';
+}
+function drawOverlay(faces, sw, sh){
+  const c = $('#overlay');
+  if(!c || !sw) return;
+  if(c.width !== sw){ c.width = sw; }
+  if(c.height !== sh){ c.height = sh; }
+  const ctx = c.getContext('2d');
+  ctx.clearRect(0,0,sw,sh);
+  ctx.lineWidth = Math.max(2, sw/320);
+  ctx.strokeStyle = '#C0432A';
+  ctx.fillStyle = 'rgba(192,67,42,.9)';
+  faces.forEach(f => {
+    const b = f.bbox;
+    ctx.strokeRect(b[0], b[1], b[2]-b[0], b[3]-b[1]);
+    const label = f.label || '';
+    if(label){
+      ctx.font = Math.max(12, Math.round(sw/48)) + 'px monospace';
+      ctx.fillText(label, b[0] + 2, Math.max(14, b[1] - 6));
+    }
+  });
+}
+function snapshot(source, face, sw, sh){
+  const w = 104, h = Math.round(w * (sh/sw || 0.75));
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(source, 0, 0, sw, sh, 0, 0, w, h);
+  if(face){
+    const s = w / sw;
+    ctx.strokeStyle = '#C0432A';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(face.bbox[0]*s, face.bbox[1]*s, (face.bbox[2]-face.bbox[0])*s, (face.bbox[3]-face.bbox[1])*s);
+  }
+  return c;
+}
+
+async function startCamera(){
+  if(!G.ready){ err('#galError', 'önce galeriyi onayla'); return; }
+  const door = $('#doorPick').value;
+  try {
+    await loadModels();
+  } catch(e){
+    hud('model hatası', String(e.message || e));
+    return;
+  }
+  if(SRC.name){
+    if(currentHw !== 'backend' || !BE.ok){ hud('kaynak hatası', 'RTSP kaynağı için arka uç bağlı olmalı'); SRC.name = ''; return; }
+    try {
+      await refreshSource();
+      $('#video').classList.add('hidden'); $('#srcCanvas').classList.remove('hidden');
+      $('#idle').classList.add('hidden');
+      $('#stage').classList.remove('hidden');
+      cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null;
+      hud('yüz aranıyor', 'kapı: ' + door + ' · eşik ' + fmt(G.threshold) + ' · kaynak ' + SRC.name);
+      loopCamera(door);
+    } catch(e){ hud('kaynak açılamadı', String(e.message || e)); SRC.name = ''; }
+    return;
+  }
+  $('#video').classList.remove('hidden'); $('#srcCanvas').classList.add('hidden');
+  try {
+    /* a door camera looks at people walking up to it: the rear camera is the right default on a phone */
+    const facing = $('#camFacing') ? $('#camFacing').value : 'environment';
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video:{width:{ideal:1280}, height:{ideal:720}, facingMode:facing}, audio:false});
+    } catch(e){
+      stream = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+    }
+    cam.stream = stream;
+    const v = $('#video');
+    v.srcObject = stream;
+    await v.play();
+    $('#idle').classList.add('hidden');
+    $('#stage').classList.remove('hidden');
+    cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null;
+    hud('yüz aranıyor', 'kapı: ' + door + ' · eşik ' + fmt(G.threshold));
+    loopCamera(door);
+  } catch(e){
+    hud('kamera açılamadı', String(e.message || e) + '<br>kare yükleyerek de deneyebilirsin');
+  }
+}
+function stopCamera(){
+  cam.running = false;
+  if(cam.stream){ cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
+  const v = $('#video');
+  if(v) v.srcObject = null;
+  $('#idle').classList.remove('hidden');
+  $('#idle').textContent = 'kamera kapalı';
+  drawOverlay([], 1, 1);
+}
+
+async function loopCamera(door){
+  if(!cam.running) return;
+  const v = camSource();
+  if(SRC.name){
+    try { await refreshSource(); } catch(e){ hud('kaynak hatası', String(e.message || e)); cam.timer = setTimeout(() => loopCamera(door), 1000); return; }
+  }
+  if(!cam.running) return;
+  if(!v || !v.videoWidth){
+    cam.timer = setTimeout(() => loopCamera(door), 300);
+    return;
+  }
+  let row;
+  try {
+    row = await trackFrame(v, v.videoWidth, v.videoHeight);
+  } catch(e){
+    hud('çıkarım hatası', String(e.message || e));
+    cam.timer = setTimeout(() => loopCamera(door), 500);
+    return;
+  }
+  if(!cam.running) return;
+  const elapsed = ((performance.now() - cam.start)/1000).toFixed(1);
+  drawOverlay(row.box ? [{bbox: row.box, label: row.emb ? row.name + ' ' + fmt(row.score) : ''}] : [],
+              v.videoWidth, v.videoHeight);
+  if(!row.emb){
+    if(MEAS.on) meaTick(row, performance.now());
+    const what = row.box ? 'yüz var, bu kare tanımaya gelmedi' : 'karede yüz yok';
+    hud('yüz aranıyor', elapsed + ' s · ' + what + ' · kare ' + Math.round(row.total) + ' ms');
+    cam.timer = setTimeout(() => loopCamera(door), STRAT.gapMs);
+    return;
+  }
+  if(MEAS.on){
+    meaTick(row, performance.now());
+    hud('ölçüm sürüyor', Math.max(0, Math.ceil((MEAS.stopAt - performance.now())/1000)) + ' sn kaldı · ' +
+        MEAS.visits.length + ' ziyaret · kare ' + Math.round(row.total) + ' ms');
+    cam.timer = setTimeout(() => loopCamera(door), STRAT.gapMs);
+    return;
+  }
+  if(cam.recStart === null) cam.recStart = performance.now() - row.total;
+  /* a coasted frame (landmarks carried forward, no detection) may be misaligned: it is shown but does not vote */
+  const above = row.det && row.score >= G.threshold;
+  cam.frames.push({name: row.name, score: row.score, above: above === true, coasted: !row.det,
+                   thumb: snapshot(v, {bbox: row.box}, v.videoWidth, v.videoHeight)});
+  cam.last = {best: {name: row.name, score: row.score}, face: {bbox: row.box},
+              detMs: row.det_ms, recMs: row.align_embed};
+  hud('kimlik bakılıyor', 'kare ' + cam.frames.length + '/5 · en iyi ' + row.name + ' ' + fmt(row.score) +
+      ' · eşik ' + fmt(G.threshold) + (above ? ' · <b>eşiği geçti</b>' : ' · eşiğin altında') +
+      (row.det ? '' : ' · iz (tespit yok, oy yok)'));
+
+  const allowed = allowedFor(door);
+  let decision = null;
+  if(cam.frames.length >= 3){
+    decision = decideVisit(cam.frames, allowed);
+    const done = decision.decision === 'allow' || decision.reason !== 'no_majority' || cam.frames.length >= 5;
+    if(done){ finishVisit(decision, door, v.videoWidth, v.videoHeight); return; }
+  }
+  if(cam.frames.length >= 5){
+    finishVisit(decideVisit(cam.frames, allowed), door, v.videoWidth, v.videoHeight);
+    return;
+  }
+  cam.timer = setTimeout(() => loopCamera(door), STRAT.gapMs);
+}
+
+function finishVisit(decision, door, sw, sh){
+  if(PERF.decisionMs === null) PERF.decisionMs = performance.now() - cam.start;
+  cam.running = false;
+  if(cam.stream){ cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
+  const v = $('#video');
+  if(v) v.srcObject = null;
+  $('#idle').classList.add('hidden');
+  $('#stage').classList.add('hidden');
+  hud('karar verildi', decision.decision.toUpperCase() + ' · ' + decision.reason);
+  showResult(decision, door, cam.frames, cam.recStart === null ? null : performance.now() - cam.recStart);
+  cam.frames = [];
+}
+
+function showResult(decision, door, frames, recMs){
+  const wrap = $('#resultWrap');
+  wrap.innerHTML = '';
+  const allow = decision.decision === 'allow';
+  const box = document.createElement('div');
+  box.className = 'result ' + (allow ? 'allow' : 'deny');
+
+  const top = document.createElement('div');
+  top.className = 'row';
+  top.style.justifyContent = 'space-between';
+  const verdict = document.createElement('div');
+  verdict.className = 'verdict';
+  verdict.textContent = allow ? 'ALLOW' : 'DENY';
+  const exitChip = document.createElement('span');
+  exitChip.className = 'chip sig';
+  exitChip.textContent = 'çıkış ' + (allow ? '0' : '1');
+  top.appendChild(verdict); top.appendChild(exitChip);
+  box.appendChild(top);
+
+  const grid = document.createElement('div');
+  grid.className = 'grid3';
+  grid.style.marginTop = '14px';
+  const kv = (k, v, note) => {
+    const d = document.createElement('div');
+    const a = document.createElement('div'); a.className = 'kv'; a.textContent = k;
+    const b = document.createElement('div'); b.className = 'big'; b.textContent = v;
+    d.appendChild(a); d.appendChild(b);
+    if(note){ const c = document.createElement('div'); c.className = 'note'; c.textContent = note; d.appendChild(c); }
+    return d;
+  };
+  const score = frames.length ? Math.max.apply(null, frames.map(f => f.score)) : null;
+  grid.appendChild(kv('kimlik', decision.identity || 'yok', decision.identified ? 'tanındı' : 'eşiği geçen yok'));
+  grid.appendChild(kv('skor', score === null ? '-' : fmt(score), 'eşik ' + fmt(G.threshold)));
+  grid.appendChild(kv('oy', decision.votes + '/' + decision.n, 'karelerin çoğunluğu'));
+  grid.appendChild(kv('kapı', door, allowedFor(door).length + ' kişi yetkili'));
+  grid.appendChild(kv('gerekçe', decision.reason, allow ? 'kapı açılır' : 'kapı açılmaz'));
+  if(recMs !== null && recMs !== undefined){
+    grid.appendChild(kv('tanıma süresi', (recMs / 1000).toFixed(2).replace('.', ',') + ' sn',
+      'ilk tanınan kareden karara · ' + frames.length + ' kare'));
+  }
+  box.appendChild(grid);
+
+  const explain = document.createElement('div');
+  explain.className = 'note';
+  explain.style.marginTop = '12px';
+  let text = '';
+  if(decision.reason === 'majority') text = 'Tanındı ve bu kapının listesinde: ' + decision.identity + '.';
+  else if(decision.reason === 'not_authorized') text = 'Kişi tanındı ama ' + door + ' kapısının listesinde değil. Yetki politikası reddetti, tanıma değil.';
+  else if(decision.reason === 'no_majority') text = 'Karelerin çoğunluğu aynı kişide birleşmedi (çoğunluk yok).';
+  else text = 'Hiçbir karede skor eşiği geçmedi: ya kişi kayıtlı değil ya da kareler zayıf.';
+  explain.textContent = text;
+  box.appendChild(explain);
+
+  if(frames.length){
+    const thumbs = document.createElement('div');
+    thumbs.className = 'thumbs';
+    frames.forEach((f, i) => {
+      const d = document.createElement('div');
+      d.className = 'thumb';
+      d.appendChild(f.thumb);
+      const cap = document.createElement('div');
+      /* the name repeats on every frame of one visit, so only a dissenting frame names itself */
+      cap.textContent = (i+1) + ' · ' + fmt(f.score) + (f.above ? ' ✓' : '');
+      cap.title = f.name + ' · ' + fmt(f.score) + (f.above ? ' (eşiği geçti)' : ' (eşiğin altında)');
+      if(f.name !== decision.identity){
+        const who = document.createElement('span');
+        who.textContent = ' · ' + f.name;
+        who.style.color = 'var(--ink)';
+        cap.appendChild(who);
+      }
+      d.appendChild(cap);
+      thumbs.appendChild(d);
+    });
+    box.appendChild(thumbs);
+  }
+  wrap.appendChild(box);
+
+  const log = $('#decisionLog tbody');
+  const tr = document.createElement('tr');
+  [new Date().toLocaleTimeString('tr-TR'), door, allow ? 'ALLOW' : 'DENY',
+   decision.identity || '-', score === null ? '-' : fmt(score)].forEach(v => {
+    const td = document.createElement('td');
+    td.textContent = v;
+    tr.appendChild(td);
+  });
+  log.insertBefore(tr, log.firstChild);
+}
+
+async function gateUploadedFiles(files){
+  if(!G.ready){ err('#galError', 'önce galeriyi onayla'); return; }
+  const door = $('#doorPick').value;
+  try { await loadModels(); } catch(e){ hud('model hatası', String(e.message || e)); return; }
+  const frames = [];
+  for(const file of files){
+    const bmp = await createImageBitmap(file);
+    const res = await analyze(bmp, bmp.width, bmp.height);
+    if(!res.faces.length) continue;
+    const face = res.faces[0];
+    const best = bestMatch(face.emb);
+    frames.push({name: best.name, score: best.score, above: best.score >= G.threshold,
+                 thumb: snapshot(bmp, face, bmp.width, bmp.height)});
+    if(bmp.close) bmp.close();
+  }
+  if(!frames.length){ hud('yüz yok', 'yüklenen karelerde yüz bulunamadı'); return; }
+  const decision = decideVisit(frames, allowedFor(door));
+  $('#stage').classList.add('hidden');
+  hud('karar verildi', decision.decision.toUpperCase() + ' · ' + decision.reason);
+  showResult(decision, door, frames);
+}
+
+/* ---------- wiring ---------- */
+$('#pickArchiveBtn').addEventListener('click', () => pickArchive());
+$('#pickFolderBtn').addEventListener('click', () => importFolder());
+$('#enrollCam').addEventListener('click', () => { if(enrollState.stream) enrollClose(); else enrollOpen(); });
+$('#enrollShot').addEventListener('click', () => { enrollGuided(); });
+$('#enrollSkip').addEventListener('click', () => { if(enrollState.session) enrollState.session.skip = true; });
+$('#enrollAbort').addEventListener('click', () => { if(enrollState.session) enrollState.session.cancel = true; });
+$('#enrollName').addEventListener('keydown', (e) => { if(e.key === 'Enter') enrollGuided(); });
+$('#randomRoles').addEventListener('click', () => {
+  randomRoles(G.ids);
+  renderTables();
+  if(pending) renderPending();
+});
+$('#applyPending').addEventListener('click', () => applyPending());
+$('#dropPending').addEventListener('click', () => {
+  pending = null;
+  $('#pendingWrap').classList.add('hidden');
+  say('sıra boşaltıldı: hiçbir şey eklenmedi');
+});
+$('#idSearch').addEventListener('input', (ev) => { query = ev.target.value; renderTables(); });
+$('#clearSearch').addEventListener('click', () => { query = ''; $('#idSearch').value = ''; renderTables(); });
+let resetArmed = 0;
+$('#resetGallery').addEventListener('click', () => {
+  const b = $('#resetGallery');
+  if(Date.now() < resetArmed){
+    resetArmed = 0;
+    b.textContent = 'Galeriyi sıfırla';
+    clearState();
+    return;
+  }
+  resetArmed = Date.now() + 4000;
+  b.textContent = 'emin misin? tekrar tıkla';
+  setTimeout(() => { if(Date.now() >= resetArmed) b.textContent = 'Galeriyi sıfırla'; }, 4200);
+});
+$('#startCam').addEventListener('click', () => { $('#resultWrap').innerHTML = ''; startCamera(); });
+$('#stopCam').addEventListener('click', () => {
+  if(MEAS.on){ MEAS.on = false; clearInterval(MEAS.timer); MEAS.timer = null; }
+  stopCamera(); hud('durduruldu', '');
+});
+$('#frameUpload').addEventListener('change', (ev) => {
+  const files = Array.from(ev.target.files || []);
+  ev.target.value = '';
+  if(files.length) gateUploadedFiles(files);
+});
+
+/* ---------- capture strategy controls ---------- */
+function describeStrat(){
+  const d = STRAT.detEvery === 1 ? 'her kare' : 'her ' + STRAT.detEvery + ' karede';
+  const e = STRAT.embEvery === 1 ? 'her kare' : 'her ' + STRAT.embEvery + ' karede';
+  return 'tespit ' + d + ' · tanıma ' + e + ' · iz en fazla ' + STRAT.coast + ' kare';
+}
+window.__strat = () => ({detEvery: STRAT.detEvery, embEvery: STRAT.embEvery, desc: describeStrat()});
+window.__setStrat = (k, m) => {
+  STRAT.detEvery = Math.max(1, Math.round(k || 1));
+  STRAT.embEvery = Math.max(1, Math.round(m || 1));
+  resetTrack();
+  PERF.rows = [];
+  PERF.decisionMs = null;
+  const el = $('#stratStat');
+  if(el) el.textContent = 'strateji: ' + describeStrat() + ' · ölçüm sıfırlandı';
+  return window.__strat();
+};
+
+/* ---------- 60 s live measurement ----------
+   The door loop stops on a decision; a measurement must not. While MEAS runs the
+   loop only records: each run of frames with an embedded face is one "visit",
+   and the metric is the time from the visit's first face frame to the third
+   clean vote - the moment the decision could have been taken. */
+const MEAS = {on: false, t0: 0, stopAt: 0, visits: [], cur: null, timer: null, seconds: 0};
+function meaTick(row, now){
+  if(row.emb){
+    if(!MEAS.cur) MEAS.cur = {t0: now, votes: [], embs: [], decisionMs: null, decision: null, name: null, meanDecision: null};
+    MEAS.cur.lastSeen = now;
+    if(!row.suspect){
+      MEAS.cur.votes.push({name: row.name, above: row.score >= G.threshold, score: row.score});
+      if(row.vec) MEAS.cur.embs.push(row.vec);
+      if(MEAS.cur.votes.length === 3 && MEAS.cur.decisionMs === null){
+        MEAS.cur.decisionMs = Math.round(now - MEAS.cur.t0);
+        const d = decideVisit(MEAS.cur.votes, null);
+        MEAS.cur.decision = d.decision + '/' + d.reason;
+        MEAS.cur.name = d.identity;
+        MEAS.cur.meanDecision = meaMeanDecision(MEAS.cur.embs);
+      }
+    }
+  } else if(MEAS.cur && now - MEAS.cur.lastSeen > 900){
+    MEAS.visits.push(MEAS.cur);
+    MEAS.cur = null;
+  }
+}
+/* mean of the L2-normalised embeddings, re-normalised: IJB-A TAR@1e-3 is 0.771
+   for the mean against 0.202 for max and 0.038 for min (log 0306) */
+function meaMeanDecision(embs){
+  if(embs.length < 3) return null;
+  const acc = new Float32Array(embs[0].length);
+  embs.slice(0, 5).forEach(e => { for(let i=0;i<acc.length;i++) acc[i] += e[i]; });
+  let norm = 0;
+  for(let i=0;i<acc.length;i++) norm += acc[i]*acc[i];
+  norm = Math.sqrt(norm) || 1;
+  const m = new Float32Array(acc.length);
+  for(let i=0;i<acc.length;i++) m[i] = acc[i]/norm;
+  const best = bestMatch(m);
+  return {name: best.name, score: Math.round(best.score*1000)/1000, above: best.score >= G.threshold};
+}
+function meaStart(seconds){
+  MEAS.on = true; MEAS.seconds = seconds;
+  MEAS.t0 = performance.now(); MEAS.stopAt = MEAS.t0 + seconds*1000;
+  MEAS.visits = []; MEAS.cur = null;
+  window.__perfReset();
+  const out = $('#measOut'); if(out){ out.classList.add('hidden'); out.textContent = ''; }
+  clearInterval(MEAS.timer);
+  MEAS.timer = setInterval(() => { if(MEAS.on && performance.now() >= MEAS.stopAt) meaFinish(); }, 500);
+}
+function meaFinish(){
+  if(!MEAS.on) return;
+  MEAS.on = false;
+  clearInterval(MEAS.timer);
+  MEAS.timer = null;
+  if(MEAS.cur){ MEAS.visits.push(MEAS.cur); MEAS.cur = null; }
+  stopCamera();
+  const s = perfSummary();
+  const seen = MEAS.visits.filter(v => v.decisionMs !== null);
+  const ms = seen.map(v => v.decisionMs).sort((a,b) => a-b);
+  const agree = MEAS.visits.filter(v => v.meanDecision && v.decisionMs !== null);
+  const same = agree.filter(v => (v.meanDecision.above ? 'allow' : 'deny') === String(v.decision).split('/')[0]).length;
+  const lines = [];
+  lines.push('ölçüm: ' + MEAS.seconds + ' sn · ' + s.n + ' kare · tespit %' + (s.detRate === null ? '-' : Math.round(s.detRate*100)) +
+             ' · strateji: ' + describeStrat());
+  lines.push('aşama p50/p95 ms: tespit ' + (s.det ? s.det.p50 : '-') + '/' + (s.det ? s.det.p95 : '-') +
+             ' · tanıma ' + (s.emb ? s.emb.p50 : '-') + '/' + (s.emb ? s.emb.p95 : '-') +
+             ' · kare ' + (s.total ? s.total.p50 : '-') + '/' + (s.total ? s.total.p95 : '-'));
+  lines.push('ziyaret: ' + MEAS.visits.length + ' · 3 oya ulaşan: ' + ms.length +
+             (ms.length ? ' · karar süresi medyan ' + ms[Math.floor(ms.length/2)] + ' ms · en uzun ' + ms[ms.length-1] + ' ms' : ''));
+  MEAS.visits.forEach((v, i) => {
+    lines.push('  ' + (i+1) + '. ' + (v.decisionMs === null ? 'karar yok (yetersiz oy)' : v.decisionMs + ' ms · ' + v.decision + ' · ' + v.name +
+      ' · skor ' + (v.votes.length ? (v.votes.reduce((a,b) => a+b.score, 0)/v.votes.length).toFixed(3) : '-')) +
+      (v.meanDecision ? ' · ortalama kural: ' + (v.meanDecision.above ? 'allow' : 'deny') + ' ' + v.meanDecision.name + ' ' + v.meanDecision.score : ''));
+  });
+  lines.push(G.ids.length
+    ? 'oy ile ortalama kuralın aynı kararı verdiği ziyaret: ' + same + '/' + agree.length
+    : 'galeri boş: ortalama kural karşılaştırması yapılmadı (önce birini kaydet)');
+  const text = lines.join('\n');
+  const out = $('#measOut');
+  if(out){ out.classList.remove('hidden'); out.textContent = text; }
+  hud('ölçüm bitti', s.n + ' kare · ' + ms.length + ' karar');
+  window.__lastMeasure = {seconds: MEAS.seconds, summary: s, strategy: describeStrat(),
+                          visits: MEAS.visits.map(v => ({decisionMs: v.decisionMs, decision: v.decision, name: v.name,
+                                                        meanDecision: v.meanDecision,
+                                                        scores: v.votes.map(x => Math.round(x.score*1000)/1000)})),
+                          agree: same + '/' + agree.length, text};
+  return window.__lastMeasure;
+}
+$('#measureCam').addEventListener('click', async () => {
+  if(!cam.running){
+    await startCamera();
+    if(!cam.running) return;
+  }
+  window.__setStrat(3, 1);
+  meaStart(60);
+  hud('ölçüm 60 sn', 'kameraya yaklaş, dur, biraz bekle, dön · bitince özet çıkar');
+});
+
+/* One image, panned and zoomed into a short sequence: the same code path as the
+   camera, but the motion is known and repeatable, so coasts can be compared. */
+window.__stratTest = async (imageUrl, opts) => {
+  opts = opts || {};
+  await loadModels();
+  const blob = await (await fetch(imageUrl)).blob();
+  const bmp = await createImageBitmap(blob);
+  const ref = await analyze(bmp, bmp.width, bmp.height);
+  if(!ref.faces.length) throw new Error('referans karede yüz yok');
+  const template = ref.faces[0].emb;
+  const thr = G.threshold || 0.308;
+  const steps = opts.steps || 14;
+  const variants = opts.variants || [[3,1]];
+  const out = [];
+  for(const variant of variants){
+    window.__setStrat(variant[0], variant[1]);
+    const rows = [];
+    for(let s=0;s<steps;s++){
+      const c = document.createElement('canvas');
+      c.width = 640; c.height = 480;
+      const t = s / Math.max(1, steps - 1);
+      const zoom = 0.9 - 0.45 * t;
+      const sw = Math.round(bmp.width * zoom), sh = Math.round(bmp.height * zoom);
+      const x = Math.round((bmp.width - sw) * (0.4 + 0.2 * t));
+      const y = Math.round((bmp.height - sh) * 0.5);
+      c.getContext('2d').drawImage(bmp, x, y, sw, sh, 0, 0, c.width, c.height);
+      rows.push(await trackFrame(c, c.width, c.height, template));
+    }
+    const embRows = rows.filter(r => r.emb);
+    const clean = embRows.filter(r => !r.suspect);
+    const scores = clean.map(r => r.templateScore);
+    const firstHit = scores.findIndex(s => s >= thr);
+    const voted = clean.slice(0, 5).map(r => ({name: 'ref', above: r.templateScore >= thr}));
+    const decision = voted.length >= 3 ? decideVisit(voted, null) : null;
+    const totals = rows.map(r => r.total);
+    // time to the third vote: the moment decideVisit() can say allow/deny
+    let acc = 0, votes3 = 0, decisionMs = null, thirdAt = null;
+    rows.forEach(r => { acc += r.total;
+      if(r.emb && !r.suspect){ votes3++; if(votes3 === 3 && decisionMs === null){ decisionMs = Math.round(acc); thirdAt = r.i; } } });
+    out.push({
+      detEvery: variant[0], embEvery: variant[1], decisionMs, thirdAt, suspects: rows.filter(r => r.suspect).length,
+      series: rows.map(r => [r.i, r.det ? 1 : 0, r.emb ? 1 : 0,
+        r.templateScore === undefined ? null : Number(r.templateScore.toFixed(3)), r.suspect ? 1 : 0]),
+      sampled: rows.length, detected: rows.filter(r => r.det).length, embedded: embRows.length,
+      firstHit, decision: decision ? decision.decision + '/' + decision.reason : null,
+      votes: voted.length,
+      scoreMean: scores.length ? Number((scores.reduce((a,b) => a + b, 0) / scores.length).toFixed(4)) : null,
+      scoreMin: scores.length ? Number(Math.min.apply(null, scores).toFixed(4)) : null,
+      scoreMax: scores.length ? Number(Math.max.apply(null, scores).toFixed(4)) : null,
+      gapMin: scores.length > 1 ? Number(Math.min.apply(null, scores.slice(1).map((s, i) => Math.abs(s - scores[i]))).toFixed(4)) : null,
+      p50: perfPct(totals, 50), p95: perfPct(totals, 95), p50Det: perfPct(rows.filter(r => r.det).map(r => r.total), 50),
+    });
+  }
+  window.__setStrat(3, 1);
+  return {threshold: thr, facePx: Math.round(ref.faces[0].bbox[2] - ref.faces[0].bbox[0]), results: out};
+};
+
+/* ---------- boot ---------- */
+function fillDoors(){
+  const sel = $('#doorPick');
+  sel.innerHTML = '';
+  ['rnd','production','warehouse','server','main'].forEach(d => {
+    const o = document.createElement('option');
+    o.value = d; o.textContent = d;
+    sel.appendChild(o);
+  });
+}
+
+/* ---------- donanım & model step ---------- */
+function resetInMemory(){
+  G.ids = []; G.threshold = 0; G.stats = null; G.ready = false; G.store.clear();
+  pending = null; query = '';
+  document.querySelectorAll('#tabs button').forEach(b => { if(b.dataset.tab !== 'galeri' && b.dataset.tab !== 'donanim') b.disabled = true; });
+  renderTables(); updateStateChip();
+}
+async function switchEngine(name){
+  if(!ENGINES[name] || name === currentSet) return;
+  currentSet = name;
+  try { localStorage.setItem('yuzc.engine', name); } catch(e){}
+  resetInMemory();
+  det = rec = null; loadedSet = null;
+  await loadState();
+  renderHwStep();
+  if(G.ready) renderPolicy();
+  try { await loadModels(); } catch(e){ setModelStatus('model hatası: ' + String(e.message || e)); }
+  renderHwStep();
+}
+async function selectHardware(h){
+  if(!hwReady(h)) return;
+  currentHw = h;
+  try { localStorage.setItem('yuzc.hardware', h === 'backend' ? 'wasm' : h); } catch(e){}
+  /* the service runs one pair; take it, so the gallery of that pair opens */
+  if(h === 'backend'){
+    const want = 'retinaface-arcface';   /* the pair yuz-uniface-api serves (engine_id uniface:retinaface-mnet_v2+arcface-mnet) */
+    await switchEngine(want);
+  }
+  renderHwStep();
+  try { await loadModels(); } catch(e){ setModelStatus(String(e.message || e)); }
+}
+function hwCard(title, tag, text, on, enabled){
+  const c = document.createElement('button');
+  c.type = 'button'; c.className = 'card flat'; c.disabled = !enabled;
+  c.style.cssText = 'text-align:left;font:inherit;color:inherit;cursor:' + (enabled ? 'pointer' : 'not-allowed')
+    + ';opacity:' + (enabled ? 1 : .55) + (on ? ';border-color:var(--signal);border-width:3px' : '');
+  c.innerHTML = '<b></b><div class="mono" style="font-size:11px;margin:4px 0"></div><div style="font-size:13px;color:var(--ink2)"></div>';
+  c.children[0].textContent = title; c.children[1].textContent = tag; c.children[2].textContent = text;
+  return c;
+}
+function renderHwStep(){
+  const hw = $('#hwList'), eg = $('#engList');
+  if(!hw || !eg) return;
+  hw.innerHTML = ''; eg.innerHTML = '';
+  Object.keys(HARDWARE).forEach(k => {
+    const H = HARDWARE[k], ready = hwReady(k);
+    const tag = ready ? (k === currentHw ? 'seçili' : 'hazır')
+      : (H.status === 'probe' ? 'bağlı değil' : 'planlı' + (H.needsBackend ? ' · arka uç gerekir' : ''));
+    const c = hwCard(H.label, tag, H.note, k === currentHw, ready);
+    c.dataset.hw = k; c.addEventListener('click', () => selectHardware(k)); hw.appendChild(c);
+  });
+  Object.keys(ENGINES).forEach(k => {
+    const E = ENGINES[k], size = Number(MB(E.det)) + Number(MB(E.rec));
+    const c = hwCard(E.label, (k === currentSet ? 'seçili · ' : '') + size + ' MB', E.note, k === currentSet,
+      currentHw !== 'backend' || k === currentSet);
+    c.dataset.engine = k; c.addEventListener('click', () => switchEngine(k)); eg.appendChild(c);
+  });
+  const hs = $('#hwSource');
+  if(hs && !hs.dataset.bound){
+    hs.dataset.bound = '1';
+    hs.addEventListener('change', () => {
+      SRC.name = hs.value; SRC_SAVED = SRC.name || 'browser';
+      try { localStorage.setItem('yuzc.source', SRC_SAVED); } catch(e){}
+      enrollClose();
+      if(typeof stopCamera === 'function' && cam.running) stopCamera();
+      fillSources(SRCLIST, SRCERR);
+    });
+  }
+  const beState = $('#beState'), beCmd = $('#beCmd'), beUrl = $('#beUrl');
+  if(beUrl && document.activeElement !== beUrl) beUrl.value = BE.url;
+  if(BE.ok){
+    beState.textContent = 'Bağlı · ' + BE.info.engine_id + ' · çalıştırıcı: ' + BE.info.runner;
+    beCmd.classList.add('hidden');
+  } else {
+    beState.textContent = 'Arka uç bağlı değil' + (BE.error ? ' (' + BE.error + ')' : '') + '. Terminalde şunu çalıştır, sonra "Bağlan":';
+    beCmd.textContent = API_CMD + (/127\.0\.0\.1|localhost/.test(BE.url) ? '' : '\n# adres yerel değil: HOST=0.0.0.0 ./run.sh ile aç');
+    beCmd.classList.remove('hidden');
+  }
+  const n = G.ids.length;
+  $('#hwNote').textContent = 'Çalışma: ' + HARDWARE[currentHw].label + ' · çift: ' + ENGINES[currentSet].label
+    + ' · bu çiftin galerisi: ' + (n ? n + ' kişi' : 'boş')
+    + '. Tüm işlem şu an bu sayfada (WASM); arka uç ayrılınca aynı seçim kameraya devredilir.';
+  const br = document.querySelector('.railfoot .note');
+  if(br) br.textContent = ENGINES[currentSet].label + ' · ' + HARDWARE[currentHw].label + '. Görüntüler cihazdan çıkmaz.';
+}
+window.__hardware = {HARDWARE, ENGINES, BE, select: selectHardware, switchEngine, probe: probeBackend};
+document.addEventListener('click', (ev) => {
+  if(ev.target && ev.target.id === 'beProbe'){
+    BE.url = ($('#beUrl').value || '').trim() || BE.url;
+    try { localStorage.setItem('yuzc.backend', BE.url); } catch(e){}
+    probeBackend();
+  }
+});
+async function boot(){
+  fillDoors();
+  updateStateChip();
+  updatePickModeHint();
+  /* touch device: start on the rear camera, the operator can switch to the front one */
+  if($('#camFacing') && window.matchMedia('(pointer: coarse)').matches) $('#camFacing').value = 'environment';
+  const restored = await loadState();
+  if(restored && G.ready){ renderPolicy(); }
+  renderHwStep();
+  /* served by yuz-uniface-api itself (same origin): use it, no WASM models on that box */
+  let served = false;
+  if(/^https?:$/.test(location.protocol)){
+    try { const r = await fetch('/v1/health', {cache: 'no-store'}); served = r.ok && !!(await r.json()).api; } catch(e){}
+  }
+  if(served){ BE.url = location.origin; }
+  await probeBackend();
+  if(served && BE.ok){ await selectHardware('backend'); return; }
+  try { await loadModels(); } catch(e){ setModelStatus('model hatası: ' + String(e.message || e)); }
+}
+boot();
+if('serviceWorker' in navigator && location.protocol !== 'file:'){
+  navigator.serviceWorker.register('sw.js').then(async () => {
+    /* No COOP/COEP from the server: the worker adds them, so reload once under its control. */
+    if(window.crossOriginIsolated) return;
+    try { if(sessionStorage.getItem('yuzc.coiReload')) return; sessionStorage.setItem('yuzc.coiReload', '1'); } catch(e){ return; }
+    await navigator.serviceWorker.ready;
+    if(navigator.serviceWorker.controller) location.reload();
+    else navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), {once: true});
+  }).catch(() => {});
+}
+
+window.__selftest = async (urls) => {
+  await loadModels();
+  const emb = [];
+  const info = [];
+  for(const u of urls){
+    const blob = await (await fetch(u)).blob();
+    const bmp = await createImageBitmap(blob);
+    const r = await analyze(bmp, bmp.width, bmp.height);
+    info.push({url: u, faces: r.faces.length, scores: r.faces.map(f => Number(f.score.toFixed(4))),
+               detMs: Math.round(r.detMs), mode: r.faces[0] ? r.faces[0].mode : null});
+    emb.push(r.faces[0] ? r.faces[0].emb : null);
+  }
+  let cosine = null;
+  if(emb.length === 2 && emb[0] && emb[1]) cosine = Number(dot(emb[0], emb[1]).toFixed(4));
+  window.__lastTest = {info, cosine};
+  return window.__lastTest;
+};
+</script>
+</body>
+</html>
