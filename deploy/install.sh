@@ -67,8 +67,13 @@ say "python3 $(python3 -V 2>&1 | cut -d' ' -f2)"
 
 # ---------------------------------------------------------------- 2. free the port
 step "service port"
+# the port comes from the config this box already uses; the payload example is the fallback
 PORT="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("service",{}).get("port",8765))' \
-        "$SRC/deploy/config.example.json" 2>/dev/null || echo 8765)"
+        "$CONF_DIR/config.json" 2>/dev/null || echo 8765)"
+if [ ! -f "$CONF_DIR/config.json" ]; then
+  PORT="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("service",{}).get("port",8765))' \
+          "$SRC/deploy/config.example.json" 2>/dev/null || echo 8765)"
+fi
 for unit in "$APP.service"; do
   if [ -f "/etc/systemd/system/$unit" ]; then
     if systemctl is-active --quiet "$unit" 2>/dev/null; then
@@ -117,7 +122,9 @@ fi
 install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
 if [ -d "$SRC/models" ]; then cp -a "$SRC/models/." "$PREFIX/models/"; fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX"
-say "code + models in place"
+# which release is on this box: without it, a fleet has no way to answer "what is running here"
+printf '%s\n' "$VERSION" > "$PREFIX/VERSION"
+say "code + models in place (release $VERSION)"
 
 # ---------------------------------------------------------------- 4. config
 step "config"
