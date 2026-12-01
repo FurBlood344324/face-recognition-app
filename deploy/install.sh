@@ -59,9 +59,10 @@ if ! python3 -c 'import venv' 2>/dev/null; then
   (apt-get update -qq && apt-get install -y -qq python3-venv) >/dev/null 2>&1 || true
   python3 -c 'import venv' 2>/dev/null || die "python3-venv could not be installed -- apt install python3.8-venv"
 fi
-# the same for rsync, which carries the payload into the prefix
-command -v rsync >/dev/null || { say "rsync is missing: installing it"; apt-get install -y -qq rsync >/dev/null 2>&1 || true; }
-command -v rsync >/dev/null || die "rsync could not be installed -- apt install rsync"
+# rsync is nice to have, not required: the file step falls back to tar
+if ! command -v rsync >/dev/null; then
+  say "rsync is missing (the file step will use tar instead)"
+fi
 say "python3 $(python3 -V 2>&1 | cut -d' ' -f2)"
 
 # ---------------------------------------------------------------- 2. free the port
@@ -102,9 +103,17 @@ fi
 step "files"
 install -d -m 0755 "$PREFIX"
 # the code: replaced on every install; user data never lives in here
-rsync -a --delete --exclude metrics --exclude engines --exclude '*.engine' \
-      --exclude sources.json --exclude gallery.json --exclude zone.json \
-      "$SRC/app/" "$PREFIX/"
+if command -v rsync >/dev/null; then
+  rsync -a --delete --exclude metrics --exclude engines --exclude '*.engine' \
+        --exclude sources.json --exclude gallery.json --exclude zone.json \
+        "$SRC/app/" "$PREFIX/"
+else
+  # no rsync: copy the tree with tar, keeping user data out by listing what goes in
+  ( cd "$SRC/app" && tar -cf - \
+      --exclude=metrics --exclude=engines --exclude='*.engine' \
+      --exclude=sources.json --exclude=gallery.json --exclude=zone.json . ) \
+    | ( cd "$PREFIX" && tar -xf - )
+fi
 install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
 if [ -d "$SRC/models" ]; then cp -a "$SRC/models/." "$PREFIX/models/"; fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX"
@@ -168,7 +177,7 @@ if [ -d "$SRC/wheels" ] && ls "$SRC/wheels"/*.whl >/dev/null 2>&1; then
     WHEELS="$SRC/wheels"
     say "installing from the bundled wheels (no network needed)"
   else
-    warn "bundled wheels are aarch64/cp38 and this is $(uname -m)/$(python3 -c 'import platform;print("py"+platform.python_version()[:3].replace(".",""))') -- using the package index instead"
+    warn "bundled wheels are aarch64/cp38 but this is $(uname -m) / $(python3 -V 2>&1 | cut -d" " -f2) -- using the package index instead"
   fi
 fi
 PIP_ARGS="-q --no-index --find-links $WHEELS"
