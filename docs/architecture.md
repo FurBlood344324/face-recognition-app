@@ -31,7 +31,7 @@ new hardware is one runner and no route changes.
 A browser cannot play RTSP, so the service decodes it and keeps the newest frame; the page
 polls `GET /v1/sources/{name}/frame` for a JPEG. Latest-frame-wins: a gate wants "now".
 
-Two decoders, `YUZ_DECODER`:
+Two decoders, `FRA_DECODER` (legacy `YUZ_DECODER`):
 
 - `opencv` (default) -- `cv2.VideoCapture`, CPU decode, resize and JPEG on the CPU; the
   2.15 fps path in the measurements.

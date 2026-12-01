@@ -5,13 +5,13 @@
 set -euo pipefail
 HOST="${1:?usage: ./deploy.sh <ssh-host>}"
 cd "$(dirname "$0")"
-MODELS="${YUZ_MODELS:-./models}"
+MODELS="${FRA_MODELS:-${YUZ_MODELS:-./models}}"
 [ -f "$MODELS/retinaface_mnet_v2.static.onnx" ] || { echo "missing static ONNX in $MODELS (run: python3 scripts/export_models.py)"; exit 1; }
 rsync -av --delete --exclude __pycache__ --exclude .venv --exclude models --exclude sources.json --exclude client --exclude images --exclude engines --exclude engines_build.log --exclude 'ds/gst' --exclude 'ds/logs' --exclude 'test_api.py' --exclude 'test_facecore.py' \
   ./ "$HOST:~/face-recognition-app/"
 rsync -av "$MODELS/" "$HOST:~/face-recognition-app/models/"
 # the client page (symlinks resolved; the 210 MB WASM models stay home: the box runs the backend)
-CLIENT_SRC="${YUZ_CLIENT_SRC:-./client}"
+CLIENT_SRC="${FRA_CLIENT_SRC:-${YUZ_CLIENT_SRC:-./client}}"
 if [ -f "$CLIENT_SRC/index.html" ]; then
   rsync -avL --delete --exclude models "$CLIENT_SRC/" "$HOST:~/face-recognition-app/client/"
 else

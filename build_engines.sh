@@ -5,6 +5,9 @@
 #   PRECISION=fp32 ./build_engines.sh
 #   WIDE=1 ./build_engines.sh              # + retinaface_mnet_v2_640x384 (optional, see below)
 #
+# Also builds the liveness engine (pad/antispoof_mn3.<prec>.engine) when
+# pad/upstream/anti-spoof-mn3.onnx is present -- ORT cannot run it on Jetson (log 0353).
+#
 # The wide engine is the same detector pinned to a 16:9 canvas: 44% of a letterboxed 640x360 frame
 # is padding, and this one has none. It is optional -- without it `app.py` loads only the square pair
 # and every frame takes the 640x640 path. It needs models/retinaface_mnet_v2_640x384.static.onnx
@@ -30,4 +33,16 @@ if [ "$WIDE" = 1 ] && [ -f "$WIDE_ONNX" ]; then
   echo "wide -> engines/retinaface_mnet_v2_640x384.$PRECISION.engine"
 elif [ "$WIDE" = 1 ]; then
   echo "note: WIDE=1 but $WIDE_ONNX is missing (scripts/export_models.py --wide); wide engine skipped"
+fi
+
+# Liveness (log 0353): ORT 1.19.2 aborts on these weights on Jetson, so the anti-spoof model
+# is served through TRT like the pair above. Optional: without it `analyze` simply omits `pad`.
+PAD_ONNX=pad/upstream/anti-spoof-mn3.onnx
+if [ -f "$PAD_ONNX" ]; then
+  "$TRTEXEC" --onnx="$PAD_ONNX" --saveEngine="pad/antispoof_mn3.$PRECISION.engine" $FLAG \
+    --workspace=1024 > "pad/antispoof_mn3.$PRECISION.log" 2>&1
+  grep -e "mean:" -e "GPU Compute" "pad/antispoof_mn3.$PRECISION.log" | tail -2 | sed "s/^/pad: /"
+  echo "pad -> pad/antispoof_mn3.$PRECISION.engine"
+else
+  echo "note: $PAD_ONNX missing; liveness engine skipped"
 fi

@@ -45,8 +45,12 @@ sys.path.insert(0, str(HERE))
 import source  # noqa: E402
 import wire  # noqa: E402
 import config as cfgmod  # noqa: E402
-# static-shape ONNX pair (yuz npuprep --export); copy this folder to the box next to the service
-MODELS = cfgmod.as_path("FRA_MODELS", "models", str(HERE.parents[1] / "models" / "uniface-static"))
+# static-shape ONNX pair (yuz npuprep --export). An appliance install puts models/ next to
+# app.py; a dev checkout keeps them in the repo's shared models/uniface-static.
+_MODELS_DEFAULT = HERE / "models"
+if not _MODELS_DEFAULT.is_dir():
+    _MODELS_DEFAULT = HERE.parents[1] / "models" / "uniface-static"
+MODELS = cfgmod.as_path("FRA_MODELS", "models", str(_MODELS_DEFAULT))
 
 API_VERSION = "1"
 MAX_BYTES = 16 * 1024 * 1024

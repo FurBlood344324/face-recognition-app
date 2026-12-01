@@ -29,7 +29,7 @@ assume `$HOME/face-recognition-app` on the box; the user name is free.
 
 ```bash
 python3 scripts/export_models.py   # once, on the PC: ./models/*.static.onnx
-YUZ_MODELS=./models YUZ_CLIENT_SRC=./client ./deploy.sh <ssh-host>
+FRA_MODELS=./models FRA_CLIENT_SRC=./client ./deploy.sh <ssh-host>
 ```
 
 `deploy.sh` keeps `sources.json`, `engines/`, `models/` and `client/` out of the tree sync,
@@ -75,8 +75,8 @@ On the machine that runs the service, mode 600, never committed, never sent to t
 ssh <ssh-host> 'cd ~/face-recognition-app && umask 077 && cp sources.example.json sources.json'
 ```
 
-`GET /v1/sources` returns names and status only. `YUZ_SOURCES` points elsewhere;
-`YUZ_DECODER=gst` switches capture to the NVDEC pipeline, `YUZ_DS_SIZE` (default `640x360`)
+`GET /v1/sources` returns names and status only. `FRA_SOURCES` points elsewhere;
+`FRA_DECODER=gst` switches capture to the NVDEC pipeline, `FRA_DS_SIZE` (default `640x360`)
 sets where it scales.
 
 ## 7. Pre-flight check

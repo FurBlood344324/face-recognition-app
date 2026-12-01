@@ -15,3 +15,9 @@ images/
 .venv/
 __pycache__/
 *.pyc
+
+# build artifacts
+out/
+.tools/
+# a per-box config (the installer writes /etc/face-recognition-app/config.json)
+config.json

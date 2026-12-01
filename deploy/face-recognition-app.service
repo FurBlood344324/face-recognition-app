@@ -1,0 +1,50 @@
+[Unit]
+Description=face-recognition-app -- face recognition gate (RetinaFace + ArcFace, TensorRT fp16)
+Documentation=file://@PREFIX@/docs/architecture.md
+After=network-online.target
+Wants=network-online.target
+# a camera side that never comes up must not put the service in a restart loop
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=@USER@
+Group=@USER@
+WorkingDirectory=@PREFIX@
+
+# --- runtime profile -------------------------------------------------------
+# config.json is the source of truth; these two only make sure the FIRST boot of
+# a box with no config still picks the Jetson path instead of the CPU one.
+Environment=FRA_CONFIG=@CONF_DIR@/config.json
+Environment=PYTHONUNBUFFERED=1
+Environment=HOST=0.0.0.0
+Environment=PORT=8765
+
+# First boot only: build the TensorRT engines when engines/ is empty (14 min 17 s
+# measured on an NX). An engine is bound to the GPU + TensorRT version that built
+# it, so this must happen here and never be copied from another box.
+ExecStartPre=/bin/bash -c 'ls @PREFIX@/engines/*.engine >/dev/null 2>&1 || @PREFIX@/build_engines.sh'
+
+ExecStart=@PREFIX@/.venv/bin/python -m uvicorn app:app --host ${HOST} --port ${PORT} --workers 1
+
+# The app opens GStreamer pipelines and TensorRT contexts; SIGINT lets uvicorn tear
+# the RTSP sources down instead of leaving gst-launch children behind.
+KillSignal=SIGINT
+TimeoutStopSec=20
+# The engine build above can legitimately take 15 minutes on first boot.
+TimeoutStartSec=1800
+Restart=always
+RestartSec=5
+
+# --- hardening -------------------------------------------------------------
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+# the service writes only these trees; sources.json/gallery.json are read-only to it.
+# pad/ is here because the first boot writes pad/antispoof_mn3.<prec>.engine there too.
+ReadWritePaths=@PREFIX@/metrics @PREFIX@/engines @PREFIX@/pad
+
+[Install]
+WantedBy=multi-user.target

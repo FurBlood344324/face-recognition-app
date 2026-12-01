@@ -6,5 +6,5 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 if [ -x .venv/bin/python ]; then PY="${PY:-.venv/bin/python}"; else PY="${PY:-../../../../.venv/bin/python}"; fi
-[ -d models ] && export YUZ_MODELS="${YUZ_MODELS:-$PWD/models}"
+[ -d models ] && export FRA_MODELS="${FRA_MODELS:-${YUZ_MODELS:-$PWD/models}}"
 exec "$PY" -m uvicorn app:app --host "${HOST:-127.0.0.1}" --port "${PORT:-8765}"

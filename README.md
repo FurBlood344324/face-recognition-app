@@ -30,7 +30,7 @@ written as `<ssh-host>` (an alias from `~/.ssh/config`, see [docs/setup.md](docs
    ```
 2. **Deploy** the service, those models and `client/`:
    ```bash
-   YUZ_MODELS=./models YUZ_CLIENT_SRC=./client ./deploy.sh <ssh-host>
+   FRA_MODELS=./models FRA_CLIENT_SRC=./client ./deploy.sh <ssh-host>
    ```
    (the two variables point `deploy.sh` at the folders in this repo)
 3. **Engines**, on the box, once (measured 14 min 17 s; the power mode of that run was not recorded):
@@ -44,10 +44,47 @@ written as `<ssh-host>` (an alias from `~/.ssh/config`, see [docs/setup.md](docs
    ```
 5. **Run**:
    ```bash
-   ssh <ssh-host> 'cd ~/face-recognition-app && YUZ_RUNNER=tensorrt YUZ_DECODER=gst HOST=0.0.0.0 ./run.sh'
+   ssh <ssh-host> 'cd ~/face-recognition-app && FRA_RUNNER=tensorrt FRA_DECODER=gst HOST=0.0.0.0 ./run.sh'
    ```
 6. **Open** `http://<jetson-ip>:8765/` -- that process serves the page, which selects the
    backend by itself.
+
+## Appliance install (no git, no rsync, no manual steps)
+
+`./build_appliance.sh` produces one self-extracting installer:
+
+```bash
+ARCH=aarch64 FRA_MODELS=./models ./build_appliance.sh   # -> out/face-recognition-app-<ver>-aarch64.run
+scp out/face-recognition-app-<ver>-aarch64.run <ssh-host>:~
+ssh <ssh-host> 'sudo ./face-recognition-app-<ver>-aarch64.run'
+```
+
+The installer copies the code to `/opt/face-recognition-app`, creates the venv with the system
+Python (`--system-site-packages`: OpenCV/numpy/TensorRT come from JetPack), writes
+`/etc/face-recognition-app/config.json` on first install, installs and enables
+`face-recognition-app.service`, and starts it. On a box with no `engines/`, the unit's
+`ExecStartPre` builds them once (~14 min) before the service comes up. A second install is an
+upgrade: `config.json`, `gallery.json`, `zone.json`, `sources.json`, `metrics/` and any built
+engines are left alone. `deploy/uninstall.sh` asks before it deletes anything that is the only
+copy of biometric data on the box.
+
+On a non-Jetson box the installer flips `service.runner` to `onnx-cpu` by itself; TensorRT is
+never attempted where there is no L4T.
+
+## Configuration
+
+`/etc/face-recognition-app/config.json` (`config.example.json` in the repo) is the one file an
+operator edits. Environment variables win over it, every knob has two names -- `FRA_*` and the
+legacy `YUZ_*` -- and a missing or malformed file is not fatal: the service logs one line and
+runs on env + defaults, so a bad config never takes the door down.
+
+```json
+{ "service": {"runner": "tensorrt", "port": 8765},
+  "recognition": {"threshold": 0.4024, "pad_enabled": true} }
+```
+
+`threshold` and `pad_threshold` are still measured on this rig (`scripts/pad_probe.py`,
+`scripts/metrics_report.py`); the config only pins them.
 
 CPU-only on a PC instead of 2-5: `./run.sh` then open `http://127.0.0.1:8765/`.
 
@@ -68,7 +105,7 @@ CPU-only on a PC instead of 2-5: `./run.sh` then open `http://127.0.0.1:8765/`.
 | `GET /v1/gallery` | `?set=` | the stored gallery payload for one engine set, or null (the box is the gallery's single source of truth, log 0348) |
 | `POST /v1/gallery` | `{set, version, payload}` | store one set's gallery, last-write-wins by version (a stale device cannot flatten a newer enrollment); 422 bad set/version/payload, 413 over 16 MB; `gallery.json`, 0o600, box-local identity data |
 
-Interactive schema at `/docs`. CORS allows localhost origins; `YUZ_ORIGINS` (a regex) adds
+Interactive schema at `/docs`. CORS allows localhost origins; `FRA_ORIGINS` (a regex; the old name `YUZ_ORIGINS` still works) adds
 another page origin.
 
 ## Docs
