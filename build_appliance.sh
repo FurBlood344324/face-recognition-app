@@ -120,7 +120,11 @@ fi
 
 mkdir -p "$OUT_DIR"
 TARGET="$OUT_DIR/${APP}-${VERSION}-${ARCH}.run"
-"$MAKESELF" --notemp --sha256 --nox11 --gzip "$PKG" "$TARGET" \
+# No --notemp: makeself then extracts into $TMPDIR under umask 077 and removes the tree when the
+# install finishes. With --notemp it extracts into the caller's $PWD instead, which left a
+# root-only 350 MB tree in the operator's home after every attempt -- and, because the tree is
+# root-only, the unprivileged pip step could not read the bundled wheels out of it.
+"$MAKESELF" --sha256 --nox11 --gzip "$PKG" "$TARGET" \
   "$APP $VERSION installer" "./deploy/install.sh"
 
 echo

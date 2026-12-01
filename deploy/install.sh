@@ -238,7 +238,12 @@ fi
 WHEELS=""
 if [ -d "$SRC/wheels" ] && ls "$SRC/wheels"/*.whl >/dev/null 2>&1; then
   if [ "$(uname -m)" = aarch64 ] && python3 -c 'import sys; sys.exit(0 if sys.version_info[:2]==(3,8) else 1)'; then
-    WHEELS="$SRC/wheels"
+    # The payload is extracted by makeself with umask 077, so it can be root-only; pip runs as
+    # SERVICE_USER and would then see an empty --find-links and fall through to the index. Copy
+    # the wheels somewhere that user can actually read before handing the path to pip.
+    WHEELS="$(mktemp -d /tmp/$APP-wheels.XXXXXX)"
+    cp -a "$SRC/wheels/." "$WHEELS/"
+    chmod -R a+rX "$WHEELS"
     say "installing from the bundled wheels (no network needed)"
   else
     warn "bundled wheels are aarch64/cp38 but this is $(uname -m) / $(python3 -V 2>&1 | cut -d" " -f2) -- using the package index instead"
@@ -259,10 +264,24 @@ fi
 # real check, so the resolver notice is not worth showing to an operator
 if ! runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install $PIP_ARGS \
      -r "$PREFIX/current/requirements-jetson.txt" >/dev/null 2>&1; then
-  warn "pip could not install from ${WHEELS:-the index}; falling back to the index"
-  runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
-    -r "$PREFIX/current/requirements-jetson.txt" >/dev/null 2>&1 || true
+  # The index is NOT a universal fallback: requirements-jetson.txt pins onnxruntime==1.19.2,
+  # and PyPI only publishes that for aarch64/cp38 up to 1.16.x. On a Jetson the bundled wheels
+  # are the only way to satisfy it, so a failure here must be loud and specific rather than
+  # silently retried against an index that cannot possibly work.
+  warn "pip could not install from ${WHEELS:-the index}"
+  if [ -n "$WHEELS" ]; then
+    warn "onnxruntime==1.19.2 has no aarch64/cp38 wheel on PyPI (it tops out at 1.16.x), so the"
+    warn "index cannot satisfy requirements-jetson.txt -- the bundled wheels are required"
+    warn "rebuild the package on a machine with network: ./build_appliance.sh --with-wheels"
+    runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
+      -r "$PREFIX/current/requirements-jetson.txt" 2>&1 | tail -5 | sed 's/^/    /' || true
+  else
+    warn "rebuild the package with --with-wheels to make this install work offline"
+    runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
+      -r "$PREFIX/current/requirements-jetson.txt" 2>&1 | tail -5 | sed 's/^/    /' || true
+  fi
 fi
+[ -n "$WHEELS" ] && rm -rf "$WHEELS"
 SITE_OK="$(runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -c \
   'import cv2,numpy,onnxruntime,fastapi;print("cv2",cv2.__version__,"fastapi",fastapi.__version__)' 2>&1 | tail -1)"
 say "$SITE_OK"
