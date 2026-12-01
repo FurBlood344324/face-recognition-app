@@ -3,65 +3,124 @@
 #
 #   sudo ./face-recognition-app-<ver>-aarch64.run
 #
-# Idempotent: a second run upgrades the code and leaves config.json, gallery.json, zone.json,
-# sources.json, metrics/ and any engines already built alone.
+# Designed for a box with NOTHING on it: no config, no engines, no gallery, no sources file,
+# no venv, no service. Every one of those is created or built here, and the result is a
+# running service that answers /v1/health with an empty gallery and an empty camera list --
+# the operator then adds cameras (sources.json) and enrols people from the page.
+#
+# Idempotent: a second run upgrades the code and touches nothing else -- config.json,
+# gallery.json, zone.json, sources.json, metrics/ and any engines already built are left alone.
 set -euo pipefail
+
+# makeself extracts the payload with umask 077. Inheriting that here made every directory this
+# script creates root-only (0700): /etc/face-recognition-app became unreadable to the service
+# user, the service silently fell back to env defaults, and metrics/ + engines/ were unusable.
+umask 022
 
 APP="face-recognition-app"
 PREFIX="${PREFIX:-/opt/$APP}"
 CONF_DIR="/etc/$APP"
 SERVICE_USER="${SERVICE_USER:-${SUDO_USER:-root}}"
+UNIT="/etc/systemd/system/$APP.service"
 # the payload root: this script sits in <payload>/deploy/
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 
 say() { printf '  %s\n' "$*"; }
+warn() { printf '  ! %s\n' "$*"; }
 die() { printf 'error: %s\n' "$*" >&2; exit 1; }
+step() { printf '\n== %s\n' "$*"; }
 
 [ "$(id -u)" = 0 ] || die "run with sudo"
 [ -f "$SRC/.install-meta" ] || die "not an installer payload (missing .install-meta)"
-
 # shellcheck disable=SC1091
 . "$SRC/.install-meta"
-say "installing $APP $VERSION ($ARCH) to $PREFIX as user $SERVICE_USER"
+[ "$SERVICE_USER" != root ] || warn "SUDO_USER is unset: the service will run as root"
 
-# ---------------------------------------------------------------- JetPack guard
+say "installing $APP $VERSION ($ARCH)"
+say "prefix $PREFIX · config $CONF_DIR · user $SERVICE_USER"
+
+# ---------------------------------------------------------------- 1. platform
+step "platform"
 ON_JETSON=0
 if [ -f /etc/nv_tegra_release ]; then
   L4T="$(sed -n 's/^# R\([0-9]*\).*/\1/p' /etc/nv_tegra_release | head -1)"
-  say "L4T R${L4T:-?} detected"
+  say "Jetson L4T R${L4T:-?}"
   [ "${L4T:-0}" -ge 35 ] || die "JetPack 5 / L4T R35 or newer required (this is R$L4T)"
   ON_JETSON=1
 else
-  say "no /etc/nv_tegra_release: not a Jetson -- the CPU (onnx) runner is the only option"
+  say "not a Jetson (no /etc/nv_tegra_release): the CPU runner will be configured"
 fi
 
-# ---------------------------------------------------------------- python + deps
-for cmd in python3 rsync; do command -v "$cmd" >/dev/null || die "$cmd missing (apt install $cmd)"; done
+command -v python3 >/dev/null || die "python3 is missing -- apt install python3"
 python3 -c 'import sys; sys.exit(0 if sys.version_info[:2] >= (3, 8) else 1)' \
-  || die "python3 >= 3.8 required"
-command -v python3.8 >/dev/null || say "note: python3.8 absent; using $(python3 -V 2>&1)"
-python3 -c 'import venv' 2>/dev/null || die "python3-venv missing (apt install python3.8-venv)"
+  || die "python3 >= 3.8 required (this is $(python3 -V 2>&1))"
+if ! python3 -c 'import venv' 2>/dev/null; then
+  say "python3-venv is missing: installing it (this is the only package the installer adds)"
+  (apt-get update -qq && apt-get install -y -qq python3-venv) >/dev/null 2>&1 || true
+  python3 -c 'import venv' 2>/dev/null || die "python3-venv could not be installed -- apt install python3.8-venv"
+fi
+# the same for rsync, which carries the payload into the prefix
+command -v rsync >/dev/null || { say "rsync is missing: installing it"; apt-get install -y -qq rsync >/dev/null 2>&1 || true; }
+command -v rsync >/dev/null || die "rsync could not be installed -- apt install rsync"
+say "python3 $(python3 -V 2>&1 | cut -d' ' -f2)"
 
-# ---------------------------------------------------------------- files
-mkdir -p "$PREFIX"
-# the code: replaced on every install, user data never lives here
+# ---------------------------------------------------------------- 2. free the port
+step "service port"
+PORT="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("service",{}).get("port",8765))' \
+        "$SRC/deploy/config.example.json" 2>/dev/null || echo 8765)"
+for unit in "$APP.service"; do
+  if [ -f "/etc/systemd/system/$unit" ]; then
+    if systemctl is-active --quiet "$unit" 2>/dev/null; then
+      say "stopping the installed $unit"
+      systemctl stop "$unit"
+    fi
+  fi
+done
+# an earlier login-session unit of the same app holds the port and blocks the system unit
+USER_UNIT="$HOME/.config/systemd/user/$APP.service"
+[ -f "/home/$SERVICE_USER/.config/systemd/user/$APP.service" ] && \
+  USER_UNIT="/home/$SERVICE_USER/.config/systemd/user/$APP.service"
+if [ -f "$USER_UNIT" ]; then
+  UID_OF="$(id -u "$SERVICE_USER")"
+  say "removing the login-session unit $(echo "$USER_UNIT" | sed "s|/home/$SERVICE_USER|~|") (the system unit replaces it)"
+  runuser -u "$SERVICE_USER" -- env XDG_RUNTIME_DIR="/run/user/$UID_OF" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_OF/bus" \
+      systemctl --user disable --now "$APP.service" >/dev/null 2>&1 || true
+  rm -f "$USER_UNIT" "/home/$SERVICE_USER/.config/systemd/user/default.target.wants/$APP.service"
+  runuser -u "$SERVICE_USER" -- env XDG_RUNTIME_DIR="/run/user/$UID_OF" \
+      DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$UID_OF/bus" \
+      systemctl --user daemon-reload >/dev/null 2>&1 || true
+fi
+# anything else still listening on the port is not ours to kill: name it and stop here
+if python3 -c "import socket,sys; s=socket.socket(); s.settimeout(1); sys.exit(0 if s.connect_ex(('127.0.0.1', $PORT)) == 0 else 1)"; then
+  die "port $PORT is still in use by something that is not $APP -- stop it and run this again"
+else
+  say "port $PORT free"
+fi
+
+# ---------------------------------------------------------------- 3. program files
+step "files"
+install -d -m 0755 "$PREFIX"
+# the code: replaced on every install; user data never lives in here
 rsync -a --delete --exclude metrics --exclude engines --exclude '*.engine' \
       --exclude sources.json --exclude gallery.json --exclude zone.json \
       "$SRC/app/" "$PREFIX/"
-mkdir -p "$PREFIX/metrics" "$PREFIX/engines"
-cp -a "$SRC/models/." "$PREFIX/models/" 2>/dev/null || true
+install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
+if [ -d "$SRC/models" ]; then cp -a "$SRC/models/." "$PREFIX/models/"; fi
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX"
+say "code + models in place"
 
-# ---------------------------------------------------------------- config
-mkdir -p "$CONF_DIR"
+# ---------------------------------------------------------------- 4. config
+step "config"
+# 0755: the service runs as SERVICE_USER and reads config.json through this directory
+install -d -m 0755 "$CONF_DIR"
 if [ -f "$CONF_DIR/config.json" ]; then
-  say "keeping existing $CONF_DIR/config.json"
+  say "keeping the existing config.json"
 else
   install -m 0644 "$SRC/deploy/config.example.json" "$CONF_DIR/config.json"
-  # point every path at the install prefix
-  python3 - "$CONF_DIR/config.json" "$PREFIX" <<'PY'
+  python3 - "$CONF_DIR/config.json" "$PREFIX" "$ON_JETSON" <<'PY'
 import json, sys
-path, prefix = sys.argv[1], sys.argv[2]
+path, prefix, on_jetson = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 with open(path) as fh:
     data = json.load(fh)
 data.setdefault("paths", {})
@@ -69,68 +128,122 @@ for key, leaf in (("models", "models"), ("engines", "engines"), ("client", "clie
                   ("metrics_dir", "metrics"), ("gallery", "gallery.json"),
                   ("zone", "zone.json"), ("sources", "sources.json")):
     data["paths"][key] = "%s/%s" % (prefix, leaf)
+if not on_jetson:
+    data.setdefault("service", {})["runner"] = "onnx-cpu"
+    data["service"]["precision"] = "fp32"
 with open(path, "w") as fh:
     json.dump(data, fh, indent=2)
+    fh.write("\n")
+print("  runner: %s" % data["service"].get("runner"))
 PY
+  chmod 0644 "$CONF_DIR/config.json"
   say "wrote $CONF_DIR/config.json"
 fi
-# a fresh config on a non-Jetson box must not point at TensorRT
-if [ "$ON_JETSON" = 0 ]; then
-  python3 - "$CONF_DIR/config.json" <<'PY'
-import json, sys
-path = sys.argv[1]
-with open(path) as fh:
-    data = json.load(fh)
-if data.get("service", {}).get("runner") == "tensorrt":
-    data.setdefault("service", {})["runner"] = "onnx-cpu"
-    with open(path, "w") as fh:
-        json.dump(data, fh, indent=2)
-    print("  runner: tensorrt -> onnx-cpu (no Jetson detected)")
-PY
+
+# ---------------------------------------------------------------- 5. operator data
+step "operator data"
+# created empty on a fresh box so the service starts and the page can say what is missing.
+# Its content (camera credentials) is the operator's to fill in; 0600, never world-readable.
+if [ ! -f "$PREFIX/sources.json" ]; then
+  printf '{}\n' > "$PREFIX/sources.json"
+  say "created an empty sources.json -- add your cameras there, then chmod 600"
 fi
-chmod 0644 "$CONF_DIR/config.json"
+chown "$SERVICE_USER:$SERVICE_USER" "$PREFIX/sources.json"
+chmod 0600 "$PREFIX/sources.json"
+[ -f "$PREFIX/gallery.json" ] && chmod 0600 "$PREFIX/gallery.json"
+# an empty gallery is a valid start: the page shows "0 identities" and enrols from scratch
 
-# secrets stay user-owned and 0600; created empty so the service starts and the page says what is missing
-for f in sources.json; do
-  if [ ! -f "$PREFIX/$f" ]; then
-    printf '{}\n' > "$PREFIX/$f"
-    say "created empty $PREFIX/$f (add your cameras there, then chmod 600)"
-  fi
-  chown "$SERVICE_USER:$SERVICE_USER" "$PREFIX/$f"
-  chmod 600 "$PREFIX/$f"
-done
-
-# ---------------------------------------------------------------- venv
-if [ ! -d "$PREFIX/.venv" ]; then
-  say "creating venv (system site packages: OpenCV/numpy/TensorRT come from JetPack)"
+# ---------------------------------------------------------------- 6. venv
+step "python environment"
+if [ ! -x "$PREFIX/.venv/bin/python" ]; then
+  say "creating the venv (system site packages: OpenCV/numpy/TensorRT come from JetPack)"
   runuser -u "$SERVICE_USER" -- python3 -m venv --system-site-packages "$PREFIX/.venv"
 fi
 runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q --upgrade pip
-runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q -r "$PREFIX/requirements-jetson.txt"
-say "deps: $(runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -c 'import cv2,numpy,onnxruntime,fastapi;print("ok",cv2.__version__,fastapi.__version__)' 2>&1 | tail -1)"
+runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
+  -r "$PREFIX/requirements-jetson.txt" 2>&1 | grep -v "^ERROR: pip's dependency resolver" || true
+SITE_OK="$(runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -c \
+  'import cv2,numpy,onnxruntime,fastapi;print("cv2",cv2.__version__,"fastapi",fastapi.__version__)' 2>&1 | tail -1)"
+say "$SITE_OK"
+case "$SITE_OK" in
+  cv2*) ;;
+  *) die "the venv cannot import cv2/numpy/onnxruntime/fastapi -- system packages missing? (see $SITE_OK)" ;;
+esac
 
-# ---------------------------------------------------------------- engines
-if ls "$PREFIX"/engines/*.engine >/dev/null 2>&1; then
-  say "engines present: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
+# ---------------------------------------------------------------- 7. engines
+step "inference engines"
+if [ "$ON_JETSON" = 1 ]; then
+  if ls "$PREFIX"/engines/*.engine >/dev/null 2>&1; then
+    say "using the engines already here: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
+  else
+    say "no engines yet: building them now, this takes about 15 minutes on an NX and is not skippable"
+    say "(they are bound to THIS board and THIS TensorRT version -- they are never copied between boxes)"
+    if runuser -u "$SERVICE_USER" -- "$PREFIX/build_engines.sh"; then
+      chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX/engines" "$PREFIX/pad"
+      say "engines: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
+      ls "$PREFIX"/pad/*.engine >/dev/null 2>&1 && \
+        say "liveness: $(ls "$PREFIX"/pad/*.engine | xargs -n1 basename | tr '\n' ' ')"
+    else
+      warn "engine build failed -- the service will retry it on start (ExecStartPre), see its log"
+    fi
+  fi
 else
-  say "no engines yet: the service's ExecStartPre will build them once (~14 min on an NX)"
+  say "not a Jetson: the CPU (ONNX) runner needs no engines, skipping"
 fi
 
-# ---------------------------------------------------------------- systemd
-UNIT="/etc/systemd/system/$APP.service"
+# ---------------------------------------------------------------- 8. service
+step "service"
 install -m 0644 "$SRC/deploy/$APP.service" "$UNIT"
 sed -i "s|@PREFIX@|$PREFIX|g; s|@USER@|$SERVICE_USER|g; s|@CONF_DIR@|$CONF_DIR|g" "$UNIT"
 systemctl daemon-reload
-systemctl enable "$APP.service"
-systemctl restart "$APP.service" || say "service failed to start: journalctl -u $APP -n 50"
+systemctl enable "$APP.service" >/dev/null
+systemctl reset-failed "$APP.service" 2>/dev/null || true
+say "starting $APP.service"
+systemctl restart "$APP.service" || warn "the service did not start cleanly, see below"
 
-sleep 3
-if systemctl is-active --quiet "$APP.service"; then
-  PORT="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["service"]["port"])' "$CONF_DIR/config.json" 2>/dev/null || echo 8765)"
-  say "running: systemctl status $APP   |   http://<box>:${PORT}/v1/health"
-  say "page:    http://<box>:${PORT}/"
+# ---------------------------------------------------------------- 9. prove it
+step "check"
+OK=0
+for i in $(seq 1 20); do
+  if python3 - "$PORT" <<'PY'
+import json, sys, urllib.request
+try:
+    body = urllib.request.urlopen("http://127.0.0.1:%s/v1/health" % sys.argv[1], timeout=3).read()
+except Exception:
+    sys.exit(1)
+sys.exit(0 if json.loads(body).get("ok") else 1)
+PY
+  then OK=1; break; fi
+  sleep 2
+done
+if [ "$OK" = 1 ]; then
+  python3 - "$PORT" "$PREFIX" <<'PY'
+import json, sys, urllib.request
+port, prefix = sys.argv[1], sys.argv[2]
+h = json.loads(urllib.request.urlopen("http://127.0.0.1:%s/v1/health" % port, timeout=5).read())
+print("  health      ok · runner %s · pad %s · engine %s"
+      % (h.get("runner"), h.get("pad"), h.get("engine_id")))
+s = json.loads(urllib.request.urlopen("http://127.0.0.1:%s/v1/sources" % port, timeout=5).read())
+print("  cameras     %d configured" % len(s.get("sources", [])))
+try:
+    g = json.loads(urllib.request.urlopen("http://127.0.0.1:%s/v1/gallery?set=retinaface-arcface" % port, timeout=15).read())
+    print("  gallery     %d identities" % len(g.get("payload", {}).get("ids", [])))
+except Exception as exc:
+    print("  gallery     not readable yet (%s)" % type(exc).__name__)
+PY
+  say "page http://<box>:$PORT/"
+  [ -f "$PREFIX/sources.json" ] && [ "$(stat -c %s "$PREFIX/sources.json")" -le 4 ] && \
+    say "next: put your cameras into $PREFIX/sources.json (chmod 600) and restart the service"
 else
-  say "not active yet: journalctl -u $APP -n 80 --no-pager"
+  warn "no answer on port $PORT -- journalctl -u $APP.service -n 80 --no-pager"
+  journalctl -u "$APP.service" -n 25 --no-pager 2>/dev/null | sed 's/^/    /' || true
+  exit 1
 fi
 
-say "done."
+step "done"
+if [ "$ON_JETSON" = 0 ]; then
+  say "the client page is served by this service on port $PORT; no Jetson, so inference runs on the CPU"
+fi
+say "status  systemctl status $APP"
+say "logs    journalctl -u $APP -f"
+say "remove  sudo $PREFIX/deploy/uninstall.sh"

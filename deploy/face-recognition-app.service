@@ -21,10 +21,10 @@ Environment=PYTHONUNBUFFERED=1
 Environment=HOST=0.0.0.0
 Environment=PORT=8765
 
-# First boot only: build the TensorRT engines when engines/ is empty (14 min 17 s
-# measured on an NX). An engine is bound to the GPU + TensorRT version that built
-# it, so this must happen here and never be copied from another box.
-ExecStartPre=/bin/bash -c 'ls @PREFIX@/engines/*.engine >/dev/null 2>&1 || @PREFIX@/build_engines.sh'
+# Engines are built by install.sh (or ./build_engines.sh) BEFORE this unit is enabled:
+# a 15-minute ExecStartPre made `systemctl restart` hang for the installer. This check is
+# only the guard that keeps the unit from crash-looping on a box with no engines yet.
+ExecStartPre=/bin/bash -c 'test -f @PREFIX@/engines/retinaface_mnet_v2.fp16.engine -o -f @PREFIX@/engines/retinaface_mnet_v2.fp32.engine'
 
 ExecStart=@PREFIX@/.venv/bin/python -m uvicorn app:app --host ${HOST} --port ${PORT} --workers 1
 
@@ -32,10 +32,8 @@ ExecStart=@PREFIX@/.venv/bin/python -m uvicorn app:app --host ${HOST} --port ${P
 # the RTSP sources down instead of leaving gst-launch children behind.
 KillSignal=SIGINT
 TimeoutStopSec=20
-# The engine build above can legitimately take 15 minutes on first boot.
-TimeoutStartSec=1800
 Restart=always
-RestartSec=5
+RestartSec=10
 
 # --- hardening -------------------------------------------------------------
 NoNewPrivileges=yes
@@ -44,7 +42,8 @@ ProtectSystem=full
 ProtectHome=read-only
 # the service writes only these trees; sources.json/gallery.json are read-only to it.
 # pad/ is here because the first boot writes pad/antispoof_mn3.<prec>.engine there too.
-ReadWritePaths=@PREFIX@/metrics @PREFIX@/engines @PREFIX@/pad
+ReadWritePaths=@PREFIX@/metrics @PREFIX@/engines @PREFIX@/pad \
+               @PREFIX@/gallery.json @PREFIX@/zone.json
 
 [Install]
 WantedBy=multi-user.target
