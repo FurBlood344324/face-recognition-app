@@ -54,6 +54,23 @@ API and why two pages can share a service without sharing a gallery. `client/` s
 and the 443 KB ONNX Runtime JS loader it imports at parse time, not the 11 MB `.wasm` or the
 browser weights, so the page needs this service: opened on its own it reports a model error.
 
+Under the appliance installer the tree looks like this -- code per release, everything else
+per box:
+
+```
+/opt/face-recognition-app/
+  releases/<version>/     one complete copy of the code; `current` points at the running one
+  current -> releases/…   what the unit runs (WorkingDirectory, app.py's defaults)
+  previous -> releases/…  what `deploy/rollback.sh` returns to
+  .venv/  models/  engines/  pad/  metrics/   shared by every release (each release symlinks in)
+  gallery.json  sources.json  zone.json       identity data, 0600, never inside a release
+  VERSION                                     the release that is running
+```
+
+The split exists so an upgrade cannot lose data: a release is pruned, a box's own trees are not.
+`config.py:data_home()` is the rule in code -- `{home}` and the default paths resolve to the
+box's tree, not the release directory.
+
 `engine_id` (`uniface:retinaface-mnet_v2+arcface-mnet`) travels in `/v1/health` and must
 travel with any gallery: vectors from another recogniser are not comparable, and mixing them
 degrades every score silently. Same weights, vector space and id, TensorRT FP16 included

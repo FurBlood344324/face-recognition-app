@@ -59,14 +59,27 @@ scp out/face-recognition-app-<ver>-aarch64.run <ssh-host>:~
 ssh <ssh-host> 'sudo ./face-recognition-app-<ver>-aarch64.run'
 ```
 
-The installer copies the code to `/opt/face-recognition-app`, creates the venv with the system
-Python (`--system-site-packages`: OpenCV/numpy/TensorRT come from JetPack), writes
-`/etc/face-recognition-app/config.json` on first install, installs and enables
-`face-recognition-app.service`, and starts it. On a box with no `engines/`, the unit's
-`ExecStartPre` builds them once (~14 min) before the service comes up. A second install is an
-upgrade: `config.json`, `gallery.json`, `zone.json`, `sources.json`, `metrics/` and any built
-engines are left alone. `deploy/uninstall.sh` asks before it deletes anything that is the only
-copy of biometric data on the box.
+The installer puts the code in `/opt/face-recognition-app/releases/<version>/` and points
+`current` at it, creates the venv with the system Python (`--system-site-packages`: OpenCV/numpy/
+TensorRT come from JetPack), writes `/etc/face-recognition-app/config.json` on first install,
+installs and enables `face-recognition-app.service`, and starts it. On a box with no `engines/`
+the engines are built once during install (~14 min). A second install is an upgrade: it adds a
+release, moves `current`, and leaves `config.json`, `gallery.json`, `zone.json`, `sources.json`,
+`metrics/`, `.venv`, `models/` and the engines untouched.
+
+Because the previous release is still on disk, an upgrade can be undone:
+
+```bash
+sudo /opt/face-recognition-app/current/deploy/rollback.sh --list
+sudo /opt/face-recognition-app/current/deploy/rollback.sh            # back to the previous release
+sudo /opt/face-recognition-app/current/deploy/rollback.sh --to <ver> # to a named one
+```
+
+A rollback swaps the symlink and restarts: no rebuild, no data touched. Two rollbacks trade
+places. Only the running release and the one it replaced are kept.
+
+`deploy/uninstall.sh` asks before it deletes anything that is the only copy of biometric data on
+the box.
 
 On a non-Jetson box the installer flips `service.runner` to `onnx-cpu` by itself; TensorRT is
 never attempted where there is no L4T.
