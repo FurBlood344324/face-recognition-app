@@ -87,3 +87,25 @@ ds/scripts/doctor.sh <ssh-host>     # exit code = number of FAILs, 0 = ready
 
 Read-only on the box: one ssh, PASS/FAIL/WARN per prerequisite, `sources.json` only
 `test -f`'d and `stat`'d. Run it before the first start and after an image change.
+
+## Appliance install (preferred on a box that must survive reboots)
+
+```bash
+ARCH=aarch64 FRA_MODELS=./models ./build_appliance.sh          # -> out/*.run (~54 MB)
+scp out/face-recognition-app-*-aarch64.run <ssh-host>:~
+ssh <ssh-host> 'sudo ./face-recognition-app-*-aarch64.run'
+```
+
+`install.sh` runs in nine named steps (`platform`, `service port`, `files`, `config`,
+`operator data`, `python environment`, `inference engines`, `service`, `check`) and proves the
+result before it reports success: `/v1/health` `ok`, the camera count, the identity count. A box
+with nothing on it installs end to end; an empty gallery and an empty camera list are a valid
+start, and the operator adds cameras and enrols from the page.
+
+Two things the installer deliberately does **not** do: move existing identity data (use
+`deploy/migrate-existing.sh`, it stops on any difference) and delete anything on uninstall
+(`uninstall.sh` asks).
+
+Rebuilding engines is a manual step (`./build_engines.sh`, ~14 min on an NX); they are bound to
+the board and the TensorRT version. The installer builds them when `engines/` is empty, before
+it enables the unit -- a 15-minute `ExecStartPre` used to make `systemctl restart` look hung.

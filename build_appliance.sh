@@ -53,7 +53,8 @@ cp -a "$MODELS_DIR"/*.onnx "$PKG/models/"
 if [ "$WITH_ENGINES" = 1 ]; then
   cp -a engines/*.engine "$PKG/engines/" 2>/dev/null || true
 fi
-cp deploy/install.sh deploy/uninstall.sh deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
+cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh \
+   deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
 cp config.example.json "$PKG/deploy/config.example.json"
 cp LICENSE README.md requirements-jetson.txt "$PKG/"
 printf '%s\n' "$VERSION" > "$PKG/VERSION"

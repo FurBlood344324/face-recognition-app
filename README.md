@@ -71,6 +71,23 @@ copy of biometric data on the box.
 On a non-Jetson box the installer flips `service.runner` to `onnx-cpu` by itself; TensorRT is
 never attempted where there is no L4T.
 
+### Moving data from an older checkout
+
+The installer never moves identity data -- `gallery.json`, `sources.json`, `zone.json` and
+`metrics/` are the only copies on the box, and a program upgrade must not be able to lose them.
+If you already ran this service from a checkout (say `~/face-recognition-app`), bring the data
+forward once:
+
+```bash
+sudo /opt/face-recognition-app/deploy/migrate-existing.sh ~/face-recognition-app --dry-run
+sudo /opt/face-recognition-app/deploy/migrate-existing.sh ~/face-recognition-app
+```
+
+It compares every file on both sides and **stops on any difference** (it never picks a winner),
+copies what exists only in the old tree, verifies again, and then replaces the old files with
+symlinks into the prefix: one copy, two names, no divergence later. `--dry-run` prints what it
+would do.
+
 ## Configuration
 
 `/etc/face-recognition-app/config.json` (`config.example.json` in the repo) is the one file an
