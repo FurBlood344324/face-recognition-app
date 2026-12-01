@@ -71,25 +71,6 @@ copy of biometric data on the box.
 On a non-Jetson box the installer flips `service.runner` to `onnx-cpu` by itself; TensorRT is
 never attempted where there is no L4T.
 
-### Many boxes: one image, per-box identity
-
-An image cannot carry a hostname or camera passwords, so it does not try. Each box reads a JSON
-file named after its board serial from a USB stick at first boot and applies its own identity
-(hostname, cameras, thresholds, zone):
-
-```bash
-./build_appliance.sh --with-wheels --with-engines --provision   # a fleet image
-sudo face-recognition-app-firstboot.sh --serial                 # which box is this
-sudo face-recognition-app-firstboot.sh --identity kapi01.json --dry-run
-```
-
-The identity file is never deleted (one stick provisions a batch) and a mismatched serial is
-refused; a box with no identity file keeps the image defaults. Full shape of the file, the
-search paths and the failure behaviour: `docs/provisioning.md`.
-
-What this does not do: it does not flash the board (that is NVIDIA's `massflash` / `flash.sh`
-on a flash host) and it does not enrol faces (each box enrols its own, by contract).
-
 ### Moving data from an older checkout
 
 The installer never moves identity data -- `gallery.json`, `sources.json`, `zone.json` and

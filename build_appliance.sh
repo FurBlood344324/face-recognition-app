@@ -3,7 +3,6 @@
 #
 #   ./build_appliance.sh                     # build out/face-recognition-app-<ver>-aarch64.run
 #   ./build_appliance.sh --with-engines      # bundle the TensorRT engines built on THIS box
-#   ./build_appliance.sh --provision         # arm the first-boot identity step (fleet images)
 #                                            # (only valid for a box with the same GPU + TRT version)
 #
 # What the installer does on the target box (all of it with `sudo`):
@@ -27,12 +26,10 @@ VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)"
 ARCH="${ARCH:-$(uname -m)}"
 OUT_DIR="${OUT_DIR:-./out}"
 WITH_ENGINES=0
-PROVISION=0
 WITH_WHEELS=0
 for arg in "$@"; do
   case "$arg" in
     --with-engines) WITH_ENGINES=1 ;;
-    --provision) PROVISION=1 ;;
     --with-wheels)  WITH_WHEELS=1 ;;   # bundle the aarch64 cp38 wheels: pip then needs no network
     --offline)      WITH_WHEELS=1 ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
@@ -70,9 +67,6 @@ if [ "$WITH_ENGINES" = 1 ]; then
 fi
 cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh \
    deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
-# the per-device first-boot step: an image cannot carry this box's cameras or hostname
-install -d -m 0755 "$PKG/provision"
-cp provision/firstboot.sh provision/face-recognition-app-firstboot.service "$PKG/provision/" 2>/dev/null || true
 cp config.example.json "$PKG/deploy/config.example.json"
 cp LICENSE README.md requirements-jetson.txt "$PKG/"
 
@@ -106,7 +100,6 @@ VERSION=$VERSION
 ARCH=$ARCH
 ENGINES_BUNDLED=$WITH_ENGINES
 WHEELS=$WITH_WHEELS
-PROVISION=$PROVISION
 META
 
 # ---------------------------------------------------------------- makeself
