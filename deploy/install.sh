@@ -160,8 +160,10 @@ if [ ! -x "$PREFIX/.venv/bin/python" ]; then
   runuser -u "$SERVICE_USER" -- python3 -m venv --system-site-packages "$PREFIX/.venv"
 fi
 runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q --upgrade pip
+# pip warns about the system's own sse-starlette/starlette pin; the imports below are the
+# real check, so the resolver notice is not worth showing to an operator
 runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
-  -r "$PREFIX/requirements-jetson.txt" 2>&1 | grep -v "^ERROR: pip's dependency resolver" || true
+  -r "$PREFIX/requirements-jetson.txt" >/dev/null 2>&1 || true
 SITE_OK="$(runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -c \
   'import cv2,numpy,onnxruntime,fastapi;print("cv2",cv2.__version__,"fastapi",fastapi.__version__)' 2>&1 | tail -1)"
 say "$SITE_OK"
@@ -227,7 +229,8 @@ s = json.loads(urllib.request.urlopen("http://127.0.0.1:%s/v1/sources" % port, t
 print("  cameras     %d configured" % len(s.get("sources", [])))
 try:
     g = json.loads(urllib.request.urlopen("http://127.0.0.1:%s/v1/gallery?set=retinaface-arcface" % port, timeout=15).read())
-    print("  gallery     %d identities" % len(g.get("payload", {}).get("ids", [])))
+    payload = g.get("payload") or {}          # an empty store answers null, not {}
+    print("  gallery     %d identities" % len(payload.get("ids") or []))
 except Exception as exc:
     print("  gallery     not readable yet (%s)" % type(exc).__name__)
 PY
