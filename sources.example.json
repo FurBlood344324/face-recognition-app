@@ -1,3 +1,4 @@
 {
-  "kapi1": {"url": "rtsp://192.168.1.x:554/AKIS_YOLU", "user": "KULLANICI", "password": "SIFRE"}
+  "recognition1": {"url": "rtsp://192.168.1.88:554/", "user": "KULLANICI", "password": "SIFRE", "role": "recognition"},
+  "recorder1": {"url": "rtsp://192.168.1.89:554/", "user": "KULLANICI", "password": "SIFRE", "role": "recorder"}
 }

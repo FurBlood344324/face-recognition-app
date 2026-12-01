@@ -21,7 +21,7 @@ emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; }
 sec()  { printf 'SEC\t%s\t\n' "$1"; }
 pkgv() { dpkg-query -W -f='${Version}' "$1" 2>/dev/null; }
 
-APP="$HOME/yuz-uniface-api"
+APP="$HOME/face-recognition-app"
 VENV="$APP/.venv"
 ENG="$APP/engines"
 
@@ -236,7 +236,7 @@ else
 fi
 
 sec "g) identity"
-emit INFO host "$(hostname 2>/dev/null) · $(whoami 2>/dev/null) · HOME=$HOME (scripts assume \$HOME/yuz-uniface-api)"
+emit INFO host "$(hostname 2>/dev/null) · $(whoami 2>/dev/null) · HOME=$HOME (scripts assume \$HOME/face-recognition-app)"
 REMOTE
 )
 

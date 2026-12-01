@@ -39,6 +39,7 @@ import cv2
 
 os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp|stimeout;5000000")
 
+JPEG_Q = 92             # what /frame has always served; /video and /frame?q= pick their own
 IDLE_STOP_S = 30.0      # no frame request for this long -> release the camera
 RETRY_S = 2.0           # opencv: retry a stream that will not open after this long
 GST_RETRY_S = 5.0       # gst: never re-attempt faster than this
@@ -56,15 +57,17 @@ def mask(text):
 
 def decoder():
     """`gst` or `opencv`; anything else (and the unset case) means the original opencv path."""
-    return "gst" if os.environ.get("YUZ_DECODER", "").strip().lower() == "gst" else "opencv"
+    import config as cfgmod
+    return "gst" if str(cfgmod.cfg("FRA_DECODER", "decoder", "")).strip().lower() == "gst" else "opencv"
 
 
 def size():
-    """YUZ_DS_SIZE as (w, h); a malformed value falls back to 640x360 and says so once."""
-    raw = os.environ.get("YUZ_DS_SIZE", DEFAULT_SIZE).strip().lower()
+    """FRA_DS_SIZE (legacy YUZ_DS_SIZE) as (w, h); a malformed value falls back and says so once."""
+    import config as cfgmod
+    raw = str(cfgmod.cfg("FRA_DS_SIZE", "ds_size", DEFAULT_SIZE)).strip().lower()
     m = re.match(r"^([1-9][0-9]*)x([1-9][0-9]*)$", raw)
     if not m:
-        _warn_once("YUZ_DS_SIZE=%r is not WxH, using %s" % (raw, DEFAULT_SIZE))
+        _warn_once("FRA_DS_SIZE=%r is not WxH, using %s" % (raw, DEFAULT_SIZE))
         raw = DEFAULT_SIZE
         m = re.match(r"^([1-9][0-9]*)x([1-9][0-9]*)$", raw)
     return int(m.group(1)), int(m.group(2))
@@ -101,10 +104,17 @@ def _warn_once(line):
 
 
 class Source:
-    def __init__(self, name, url):
+    def __init__(self, name, url, role="recognition"):
         self.name, self.url = name, url
+        # "recognition" | "recorder": the pane a camera belongs to. The client builds its two camera
+        # lists from this field (via /v1/sources), so a recorder camera never lands in the recognition
+        # pane and vice versa. Explicit `role` in sources.json wins; the name prefix is the fallback.
+        self.role = role
         self.lock = threading.Lock()
-        self.jpeg = None
+        self.cond = threading.Condition(self.lock)   # notified on every new frame (analyze waits on it)
+        self.frame = None            # the newest BGR frame (a reference, no copy: read() allocates a new one)
+        self._jc = {}                # (q, w) -> (frame_id, jpeg): encoded on demand, never when nobody watches
+        self.claimed = (0, 0.0)      # (frame_id, time) newest frame an analyze call took; spreads concurrent callers
         self.frame_id = 0
         self.size = None
         self.error = "not started"
@@ -127,7 +137,8 @@ class Source:
         except Exception as e:      # a dead thread must say why, not just return 503
             line = "%s: %s" % (type(e).__name__, str(e)[:160])
             with self.lock:
-                self.jpeg, self.error = None, mask(line)
+                self.frame, self._jc, self.error = None, {}, mask(line)
+                self.cond.notify_all()
 
     def _open_gst(self):
         """Open the gst pipeline; (cap, "open" | "failed" | "timeout").
@@ -201,20 +212,84 @@ class Source:
                     if not ok:
                         self.error = "read failed, reconnecting"
                         break
-                    ok, buf = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 92])
-                    if ok:
-                        with self.lock:
-                            self.jpeg, self.size = buf.tobytes(), (frame.shape[1], frame.shape[0])
-                            self.frame_ts = time.time()
-                            self.frame_id += 1
+                    with self.lock:                  # no JPEG here: only a watcher pays for one (jpeg_for)
+                        self.size = (frame.shape[1], frame.shape[0])
+                        self.frame = frame
+                        self.frame_ts = time.time()
+                        self.frame_id += 1
+                        self.cond.notify_all()
             finally:
                 cap.release()
         with self.lock:
-            self.jpeg, self.error = None, "idle (released)"
+            self.frame, self._jc, self.error = None, {}, "idle (released)"
+            self.cond.notify_all()
+
+    def jpeg_for(self, q=JPEG_Q, w=0):
+        """(jpeg, frame_id, frame_ts, (w, h) of the jpeg) for the newest frame, or None before the first one.
+
+        Encoded on demand and cached per (q, w) for that frame, so any number of viewers at one setting cost
+        one encode per frame. `w` > 0 scales the width down (INTER_AREA, aspect kept); 0 = full size.
+        """
+        with self.lock:
+            frame, fid, ts = self.frame, self.frame_id, self.frame_ts
+            hit = self._jc.get((q, w))
+        if frame is None:
+            return None
+        if hit and hit[0] == fid:
+            return hit[1], fid, ts, hit[2]
+        img = frame
+        if 0 < w < frame.shape[1]:
+            img = cv2.resize(frame, (w, max(2, int(round(frame.shape[0] * w / float(frame.shape[1]))))), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, q])
+        if not ok:
+            return None
+        data, wh = buf.tobytes(), (img.shape[1], img.shape[0])
+        with self.lock:
+            self._jc[(q, w)] = (fid, data, wh)
+        return data, fid, ts, wh
 
     def latest(self):
-        with self.lock:
-            return self.jpeg, self.frame_id, self.size
+        """(jpeg at q92, frame_id, size), (None, 0, None) before the first frame."""
+        got = self.jpeg_for()
+        if got is None:
+            return None, self.frame_id, self.size
+        return got[0], got[1], self.size
+
+    def wait_jpeg(self, after, q=JPEG_Q, w=0, wait_s=0.5):
+        """jpeg_for() of a frame newer than `after`; None when none arrives within `wait_s` (or no stream)."""
+        t0 = time.time()
+        with self.cond:
+            while self.frame_id <= after and self.frame is not None and time.time() - t0 < wait_s:
+                self.cond.wait(wait_s - (time.time() - t0))
+        got = self.jpeg_for(q, w)
+        return got if got and got[1] > after else None
+
+    def take_newer(self, after, wait_s=0.15, first_s=6.0, claim_s=0.3):
+        """(frame_bgr, frame_id, (w, h), waited_ms, frame_ts) for the newest frame, or None when there is none.
+
+        Wants a frame newer than `after` AND newer than the one a concurrent caller took less than
+        `claim_s` ago (two requests in flight must analyse two different frames). Waits up to `wait_s`
+        for such a frame, then settles for the newest available regardless. With no frame yet it waits
+        up to `first_s` (the first touch() wakes the pipeline, ~0.6 s). Caller has called touch().
+        """
+        t0 = time.time()
+        with self.cond:
+            if self.frame is None:
+                while self.frame is None and time.time() - t0 < first_s:
+                    self.cond.wait(0.05)
+                if self.frame is None:
+                    return None
+            while True:
+                cid, cts = self.claimed
+                target = max(after, cid if time.time() - cts < claim_s else 0)
+                left = wait_s - (time.time() - t0)
+                if self.frame_id > target or left <= 0 or self.frame is None:
+                    break
+                self.cond.wait(left)
+            if self.frame is None:
+                return None
+            self.claimed = (self.frame_id, time.time())
+            return self.frame, self.frame_id, self.size, (time.time() - t0) * 1000.0, self.frame_ts
 
     def status(self):
         """Additive status for /v1/sources: the rest of the fields stay as they were."""
@@ -224,12 +299,22 @@ class Source:
 
 
 def load(path=None):
-    path = path or os.environ.get("YUZ_SOURCES") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources.json")
+    import config as cfgmod
+    path = path or cfgmod.as_path("FRA_SOURCES", "sources", None) \
+        or os.path.join(os.path.dirname(os.path.abspath(__file__)), "sources.json")
     if not os.path.isfile(path):
         return {}
     with open(path) as f:
         raw = json.load(f)
-    return {k: Source(k, _url(v)) for k, v in raw.items()}
+    return {k: Source(k, _url(v), _role(k, v)) for k, v in raw.items()}
+
+def _role(name, v):
+    """The camera's group: "recognition" (face-recognition pane) or "recorder" (gallery enrollment).
+    Explicit `role` in sources.json wins; otherwise the name convention decides: recorder* ->
+    recorder, everything else (recognition*, ...) -> recognition."""
+    if isinstance(v, dict) and v.get("role") in ("recognition", "recorder"):
+        return v["role"]
+    return "recorder" if name.startswith("recorder") else "recognition"
 
 
 def _url(v):

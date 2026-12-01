@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# yuz-uniface-api: start the service the browser client connects to.
+# face-recognition-app: start the service the browser client connects to.
 #   ./run.sh                 127.0.0.1:8765, CPU
 #   HOST=0.0.0.0 ./run.sh    reachable from other machines (camera / LAN)
 #   YUZ_PROVIDERS=CUDAExecutionProvider,CPUExecutionProvider ./run.sh

@@ -1,9 +1,16 @@
-# yuz-uniface-api
+# face-recognition-app
 
-A small, stateless face service: RetinaFace (detect) + ArcFace (embed) behind a handful of
-HTTP routes, plus the browser page that drives them. The gallery, the threshold and the door
-policy stay in the page -- the service holds no identity, writes nothing and can be
-restarted or duplicated at will. It runs on the CPU of any PC through ONNX Runtime, or on a
+A small, near-stateless face service: RetinaFace (detect) + ArcFace (embed) behind a handful of
+HTTP routes, plus the browser page that drives them. The threshold and the door lists stay in
+the page -- matching runs there, and the service can be restarted or duplicated at will. The
+three things it does store are box-local: the recognition zone (polygon + closeness threshold,
+`zone.json`) -- door geometry, not identity, and every client must see the same one (log 0340);
+the gallery (`gallery.json`, 0o600, log 0349) -- identity vectors whose ONLY storage is the box:
+the page keeps nothing locally, pulls on every connect, pushes every mutation; a stale tab
+cannot flatten a newer enrollment (the server rejects it by version);
+and the metrics log (`metrics/metrics-<day>.jsonl`, log 0343) -- the page's own
+decision/vote/feedback rows, which carry identity names and therefore never leave the box. It
+runs on the CPU of any PC through ONNX Runtime, or on a
 Jetson Xavier NX through TensorRT engines built on that box.
 
 Measured on: one Jetson Xavier NX (JetPack 5.1.6 / L4T R35.6.5, TensorRT 8.5.2.2, DeepStream
@@ -28,16 +35,16 @@ written as `<ssh-host>` (an alias from `~/.ssh/config`, see [docs/setup.md](docs
    (the two variables point `deploy.sh` at the folders in this repo)
 3. **Engines**, on the box, once (measured 14 min 17 s; the power mode of that run was not recorded):
    ```bash
-   ssh <ssh-host> 'cd ~/yuz-uniface-api && ./build_engines.sh'
+   ssh <ssh-host> 'cd ~/face-recognition-app && ./build_engines.sh'
    ```
 4. **Camera file**, on the box, private mode:
    ```bash
-   ssh <ssh-host> 'cd ~/yuz-uniface-api && umask 077 && cp sources.example.json sources.json'
+   ssh <ssh-host> 'cd ~/face-recognition-app && umask 077 && cp sources.example.json sources.json'
    # then edit sources.json: RTSP URL without credentials, user, password
    ```
 5. **Run**:
    ```bash
-   ssh <ssh-host> 'cd ~/yuz-uniface-api && YUZ_RUNNER=tensorrt YUZ_DECODER=gst HOST=0.0.0.0 ./run.sh'
+   ssh <ssh-host> 'cd ~/face-recognition-app && YUZ_RUNNER=tensorrt YUZ_DECODER=gst HOST=0.0.0.0 ./run.sh'
    ```
 6. **Open** `http://<jetson-ip>:8765/` -- that process serves the page, which selects the
    backend by itself.
@@ -53,6 +60,13 @@ CPU-only on a PC instead of 2-5: `./run.sh` then open `http://127.0.0.1:8765/`.
 | `POST /v1/embed` | `image`, `kps` (JSON 5x2) | `embedding[512]`, L2-normalised |
 | `POST /v1/analyze` | `image`, `threshold` | detect + `embedding` per face, one round trip |
 | `GET /v1/sources`, `/v1/sources/{name}/frame` | - | camera names/status, then a JPEG frame |
+| `POST /v1/sources/{name}/analyze` | `after`, `threshold`, `fmt=bin` | analyse the source's newest frame; `fmt=bin` = compact binary (`wire.py`, float16 embedding) |
+| `GET /v1/sources/{name}/stream`, `/video` | `threshold`, `fmt`; `q`, `w`, `fps` | long-lived responses: pushed results (u32 length + `wire.py` result) and the picture at an adjustable quality/width/fps |
+| `GET /v1/zone`, `POST /v1/zone` | -; `{pts, on, minH}` | the recognition zone: `pts` = >=3 `[x,y]` pairs normalised 0-1 (null = none), `on` = filter switch, `minH` = 1-80 (% face-box height); stored in `zone.json`, atomic write |
+| `POST /v1/metrics` | one JSON object | append verbatim to `metrics/metrics-<day>.jsonl`; the page's decision/vote/feedback rows; 422 non-dict, 413 over 16 KB; analysis happens on the box, never here |
+| `POST /v1/metrics/frame` | JPEG + form fields | debug frame, written `metrics/frames/<day>/f<ref>.jpg` (0o600; ref = the vote row's ts, digits only); 422 non-JPEG/bad ref, 413 over 1 MB; identity images stay on the box |
+| `GET /v1/gallery` | `?set=` | the stored gallery payload for one engine set, or null (the box is the gallery's single source of truth, log 0348) |
+| `POST /v1/gallery` | `{set, version, payload}` | store one set's gallery, last-write-wins by version (a stale device cannot flatten a newer enrollment); 422 bad set/version/payload, 413 over 16 MB; `gallery.json`, 0o600, box-local identity data |
 
 Interactive schema at `/docs`. CORS allows localhost origins; `YUZ_ORIGINS` (a regex) adds
 another page origin.

@@ -23,7 +23,7 @@ sudo apt install -y python3.8-venv python3-pip rsync      # on the box
 ## 2. SSH alias
 
 `~/.ssh/config` on the PC: `Host <ssh-host>`, `HostName <jetson-ip>`, `User <user>`. Scripts
-assume `$HOME/yuz-uniface-api` on the box; the user name is free.
+assume `$HOME/face-recognition-app` on the box; the user name is free.
 
 ## 3. Deploy from the PC
 
@@ -41,7 +41,7 @@ onnxruntime 1.19.2; numpy/OpenCV from the system.
 ## 4. TensorRT engines -- built on the box, never copied
 
 ```bash
-ssh <ssh-host> 'cd ~/yuz-uniface-api && ./build_engines.sh'   # FP16 default, PRECISION=fp32 for the other
+ssh <ssh-host> 'cd ~/face-recognition-app && ./build_engines.sh'   # FP16 default, PRECISION=fp32 for the other
 ```
 
 Measured 14 min 17 s total (retinaface 11 min 30 s, arcface 2 min 47 s) with `trtexec` from
@@ -72,7 +72,7 @@ On the machine that runs the service, mode 600, never committed, never sent to t
 ```
 
 ```bash
-ssh <ssh-host> 'cd ~/yuz-uniface-api && umask 077 && cp sources.example.json sources.json'
+ssh <ssh-host> 'cd ~/face-recognition-app && umask 077 && cp sources.example.json sources.json'
 ```
 
 `GET /v1/sources` returns names and status only. `YUZ_SOURCES` points elsewhere;

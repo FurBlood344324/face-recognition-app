@@ -1,0 +1,38 @@
+{
+  "_comment": "face-recognition-app -- the one file the installer writes. Environment variables override every value here (FRA_*, legacy YUZ_* also accepted).",
+
+  "service": {
+    "host": "0.0.0.0",
+    "port": 8765,
+    "runner": "tensorrt",
+    "precision": "fp16",
+    "decoder": "gst",
+    "threads": 4
+  },
+
+  "paths": {
+    "_comment": "{home} expands to the directory holding app.py",
+    "models": "{home}/models",
+    "engines": "{home}/engines",
+    "client": "{home}/client",
+    "metrics_dir": "{home}/metrics",
+    "gallery": "{home}/gallery.json",
+    "zone": "{home}/zone.json",
+    "sources": "{home}/sources.json"
+  },
+
+  "recognition": {
+    "_comment": "threshold and pad_threshold are overridden by the gallery's own measured values when present",
+    "threshold": 0.4024,
+    "pad_enabled": true,
+    "pad_threshold": 0.5,
+    "det_wide": true,
+    "ds_size": "640x360"
+  },
+
+  "security": {
+    "_comment": "sources.json (camera credentials) and gallery.json (biometric templates) stay 0600 on this box",
+    "require_mode_600": true,
+    "origins": "https?://(localhost|127\\.0\\.0\\.1)(:\\d+)?"
+  }
+}

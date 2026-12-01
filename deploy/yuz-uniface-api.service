@@ -1,0 +1,47 @@
+[Unit]
+Description=yuz-uniface-api -- face recognition gate (RetinaFace + ArcFace, TensorRT fp16)
+Documentation=file:///home/jetson/yuz-uniface-api/docs/architecture.md
+After=network-online.target nvargus-daemon.service
+Wants=network-online.target
+# TensorRT engines are bound to the GPU + TRT version that built them; a rebuild
+# is a manual step (build_engines.sh), never a service restart.
+
+[Service]
+Type=simple
+User=jetson
+Group=jetson
+WorkingDirectory=/home/jetson/yuz-uniface-api
+
+# --- runtime profile (bare-metal appliance, log 0356) ---------------------
+Environment=YUZ_RUNNER=tensorrt
+Environment=YUZ_DECODER=gst
+Environment=HOST=0.0.0.0
+Environment=PORT=8765
+# Jetson: keep CUDA/TensorRT wheels out of LD_LIBRARY_PATH fights; the venv's
+# python already links against the system CUDA 11.4 + TRT 8.5.
+Environment=PYTHONUNBUFFERED=1
+
+ExecStart=/home/jetson/yuz-uniface-api/.venv/bin/python -m uvicorn app:app \
+    --host ${HOST} --port ${PORT} --workers 1
+
+# The app opens GStreamer pipelines and TensorRT contexts; SIGINT lets uvicorn
+# tear the RTSP sources down instead of leaving gst-launch children behind.
+KillSignal=SIGINT
+TimeoutStopSec=20
+Restart=always
+RestartSec=5
+# A camera side that never comes up must not put the service in a restart loop.
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+# --- hardening ------------------------------------------------------------
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/home/jetson/yuz-uniface-api/metrics /home/jetson/yuz-uniface-api/engines
+# sources.json (camera credentials, mode 600) and gallery.json (biometric
+# templates) live in the working directory: readable, never exposed elsewhere.
+
+[Install]
+WantedBy=default.target

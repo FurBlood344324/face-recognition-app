@@ -249,6 +249,7 @@ tr.refused td{background:rgba(192,67,42,.06)}
     <div class="card" id="enrollCard" style="margin-top:14px">
       <div class="row">
         <label class="kv">ad soyad <input id="enrollName" type="text" placeholder="Ada Y&#305;lmaz" style="min-width:180px"></label>
+        <label class="kv">kamera <select id="enrollSource" style="max-width:170px"><option value="">tarayıcı kameras&#305;</option></select></label>
         <button class="btn" id="enrollCam">Kameray&#305; a&ccedil;</button>
         <button class="btn sig" id="enrollShot" disabled>Kameradan kaydet</button>
         <button class="btn ghost hidden" id="enrollSkip">kalan&#305; atla</button>
@@ -301,6 +302,19 @@ tr.refused td{background:rgba(192,67,42,.06)}
     <div id="polDoors" class="grid3"></div>
     <h2>E&#351;ik nereden geldi</h2>
     <div class="card flat" id="thrBox"></div>
+    <h2>Zone</h2>
+    <div class="card flat" id="zoneBox">
+      <div class="note" style="margin-bottom:10px">Zone, kapının hangi bölgesindeki ve ne kadar yakın yüzlerin tanınacağını belirler: zone dışı ya da yakınlık eşiğinin altındaki yüzler tanınmaz. Çizim bu paneldeki son kare üzerinde yapılır; zone çizgileri yalnız bu panelde görünür, kamera sekmesinde asla. Zone sunucuda saklanır — her client aynı zone'u görür.</div>
+      <div class="row" style="margin-bottom:8px">
+        <button class="btn ghost" id="zoneDraw">Zone &#231;iz</button>
+        <button class="btn ghost" id="zoneClear">Zone sil</button>
+        <label class="kv" title="y&uuml;z kutusu y&uuml;ksekli&#287;i kare y&uuml;ksekli&#287;inin y&uuml;zdesi; bunun alt&#305;ndaki y&uuml;zler uzak say&#305;l&#305;r ve tan&#305;nmaz"><input type="checkbox" id="zoneOn"> zone filtresi</label>
+        <label class="kv" title="y&uuml;z kutusu y&uuml;ksekli&#287;i, kare y&uuml;ksekli&#287;inin y&uuml;zdesi">yak&#305;nl&#305;k &ge; <input id="zoneMinH" type="number" value="12" min="1" max="80" style="width:52px"> %</label>
+      </div>
+      <canvas id="zonePrev" style="width:100%;max-width:480px;height:auto;display:block;border:1.5px solid #d8d2c4;border-radius:10px;background:#141210"></canvas>
+      <div class="note" id="zoneMsg" style="margin-top:8px"></div>
+      <div class="note" id="zoneStat">zone yok</div>
+    </div>
   </section>
 
   <section id="tab-kamera" class="hidden">
@@ -312,6 +326,7 @@ tr.refused td{background:rgba(192,67,42,.06)}
       <button class="btn sig" id="startCam">Kameray&#305; a&ccedil;</button>
       <button class="btn ghost" id="stopCam">Durdur</button>
       <button class="btn ghost" id="measureCam">60 sn &ouml;l&ccedil;&uuml;m</button>
+        <label class="kv" title="her oy karesini ve analize giren kareyi kutudaki g&uuml;nl&uuml;&#287;e yazar; karar ve etiket sat&#305;rlar&#305; her zaman yaz&#305;l&#305;r. Varsay&#305;lan a&ccedil;&#305;k; i&#351;areti kald&#305;rmak kapat&#305;r ve kal&#305;c&#305; olur"><input type="checkbox" id="metricsOn"> metrik kaydı</label>
       <label class="btn ghost" style="cursor:pointer">Kare y&uuml;kle<input id="frameUpload" type="file" accept="image/*" multiple class="hidden"></label>
     </div>
     <div class="stage" id="stage">
@@ -355,7 +370,7 @@ const ROLE_W = [0.25,0.45,0.20,0.10];
 const MB = (key) => (MODELS[key].bytes / 1048576).toFixed(0);
 
 /* The face-recognition example's pair: RetinaFaceWeights.MNET_V2 + ArcFaceWeights.MNET.
-   The gallery is keyed by this pair (see saveState/loadState): vectors from another
+   The gallery is keyed by this pair (see saveState/gallerySyncServer): vectors from another
    recognizer are not comparable. */
 const ENGINES = {
   'retinaface-arcface': {det:'retinaface_mnet_v2', rec:'arcface_mnet', detKind:'retinaface',
@@ -402,24 +417,55 @@ async function probeBackend(){
   if(!BE.ok && currentHw === 'backend'){ currentHw = 'wasm'; }
   renderHwStep();
   if(BE.ok) await loadSources(); else fillSources([]);
+  if(BE.ok) await zoneLoadServer();
+  if(BE.ok) await gallerySyncServer();      /* the box's gallery wins when newer (log 0348) */
   return BE.ok;
 }
 /* RTSP cameras the service pulls (names only; URLs stay in the service's sources.json) */
 let SRCLIST = [], SRCERR = '';
 function fillSources(list, why){
   SRCLIST = list; SRCERR = why || '';
+  /* the two groups, never mixed: recognition* feeds the recognition pane, recorder* feeds enrollment.
+     The groups come from the service (sources.json's role field, or the name prefix) — a camera that
+     joins either list lands in exactly one pane and can never be picked in the other. */
+  const cams = list.filter(x => (x.role || 'recognition') === 'recognition');
+  const recs = list.filter(x => (x.role || 'recognition') === 'recorder');
   /* saved camera if it still exists; never chosen -> the first backend camera; 'browser' chosen on purpose -> browser camera */
-  const pick = list.find(x => x.name === SRC_SAVED) || (SRC_SAVED === 'browser' ? null : list[0]);
+  const pick = cams.find(x => x.name === SRC_SAVED) || (SRC_SAVED === 'browser' ? null : cams[0]);
   SRC.name = pick ? pick.name : '';
-  const sel = $('#hwSource'); if(!sel) return;
-  sel.innerHTML = list.map(x => '<option value="' + x.name + '">arka uç: ' + x.name + '</option>').join('') +
-    '<option value="">tarayıcı kamerası</option>';
-  sel.value = SRC.name;
+  const sel = $('#hwSource');
+  if(sel){
+    sel.innerHTML = cams.map(x => '<option value="' + x.name + '">arka uç: ' + x.name + '</option>').join('') +
+      '<option value="">tarayıcı kamerası</option>';
+    sel.value = SRC.name;
+  }
   const st = $('#srcState');
   if(st) st.textContent = !BE.ok ? 'arka uç bağlı değil' :
     SRCERR ? 'kaynak listesi alınamadı: ' + SRCERR :
-    list.length ? list.length + ' kaynak' :
+    list.length ? list.length + ' kaynak (' + cams.length + ' tanıma · ' + recs.length + ' kayıt)' :
     'kaynak yok · kutuda sources.json var mı, servis yeniden başlatıldı mı?';
+  fillEnrollSources(recs);
+}
+/* the enrollment camera: the recorder group only. The recognition camera is never offered here,
+   and a recorder camera is never offered in the recognition pane. New cameras join by their
+   sources.json entry (role field / recognition*|recorder* name) and land in the right list alone. */
+let ENROLL_SAVED = null; try { ENROLL_SAVED = localStorage.getItem('yuzc.enrollsource'); } catch(e){}
+const ENROLL_SRC = {name: (ENROLL_SAVED && ENROLL_SAVED !== 'browser') ? ENROLL_SAVED : ''};
+function fillEnrollSources(recs){
+  const pick = recs.find(x => x.name === ENROLL_SAVED) || (ENROLL_SAVED === 'browser' ? null : recs[0]);
+  ENROLL_SRC.name = pick ? pick.name : '';
+  const sel = $('#enrollSource'); if(!sel) return;
+  sel.innerHTML = recs.map(x => '<option value="' + x.name + '">kaynak: ' + x.name + '</option>').join('') +
+    '<option value="">tarayıcı kamerası</option>';
+  sel.value = ENROLL_SRC.name;
+  if(!sel.dataset.bound){
+    sel.dataset.bound = '1';
+    sel.addEventListener('change', () => {
+      ENROLL_SRC.name = sel.value; ENROLL_SAVED = sel.value || 'browser';
+      try { localStorage.setItem('yuzc.enrollsource', ENROLL_SAVED); } catch(e){}
+      enrollClose();
+    });
+  }
 }
 async function loadSources(){
   try {
@@ -433,15 +479,20 @@ let SRC_SAVED = null; try { SRC_SAVED = localStorage.getItem('yuzc.source'); } c
 /* null = never chosen -> the first backend camera; 'browser' = chosen on purpose */
 const SRC = {name: (SRC_SAVED && SRC_SAVED !== 'browser') ? SRC_SAVED : '', last: 0};
 function camSource(){ return SRC.name ? $('#srcCanvas') : $('#video'); }
-async function refreshSource(c){
-  if(!SRC.name) return;
+async function refreshSource(c, name){
+  name = name || SRC.name;
+  if(!name) return;
   c = c || $('#srcCanvas');
-  const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/sources/' + encodeURIComponent(SRC.name) + '/frame', {cache: 'no-store'});
-  if(!r.ok) throw new Error('kaynak ' + SRC.name + ': ' + r.status + ' ' + (await r.text()).slice(0, 100));
-  const bmp = await createImageBitmap(await r.blob());
+  const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/sources/' + encodeURIComponent(name) + '/frame', {cache: 'no-store'});
+  if(!r.ok) throw new Error('kaynak ' + name + ': ' + r.status + ' ' + (await r.text()).slice(0, 100));
+  const blob = await r.blob();
+  const bmp = await createImageBitmap(blob);
   if(c.width !== bmp.width || c.height !== bmp.height){ c.width = bmp.width; c.height = bmp.height; }
   c.getContext('2d').drawImage(bmp, 0, 0);
   c.videoWidth = bmp.width; c.videoHeight = bmp.height;
+  /* The canvas is the view; the service's own JPEG is the frame. toFrame() uploads these exact
+     bytes in backend mode, so the pixels never make a second trip through an encoder. */
+  c.jpegBlob = blob;
   if(bmp.close) bmp.close();
 }
 function bgrBlob(image){
@@ -467,7 +518,7 @@ let det = null, rec = null;       /* shelf entries: {session, inputName, outputN
 /* The gallery's vectors live in a uniface-style store (IndexFlatIP port, vectorstore.js):
    one row per template, metadata {identity}. G.ids stays the owner of roles, refusals
    and the UI; the store answers "who is closest" and "remove this identity". */
-const G = {ids:[], threshold:0, stats:null, ready:false, store:new VectorStore({embeddingSize:512})};
+const G = {ids:[], threshold:0, stats:null, ready:false, version:0, store:new VectorStore({embeddingSize:512})};
 function rebuildStore(){
   G.store.clear();
   G.ids.forEach(id => id.templates.forEach(v => G.store.add(v, {identity: id.name})));
@@ -565,11 +616,22 @@ window.__testParity = async (url, sets) => {
 
 /* source (canvas / video / bitmap) -> BGR frame, once per frame.
    decodeToBgr caps the long side at 1280 like the lab; k maps back to source pixels. */
+const FRAME_MAX_SIDE = 1280;   /* decodeToBgr's cap: a longer source would be a different image than the blob */
 async function toFrame(source, sw){
+  /* Backend mode on a service frame: the canvas carries the exact JPEG the source GET returned, so
+     those bytes go up as they are - no BGR decode, no canvas->JPEG re-encode. Only when nothing
+     would be resized, so the box the page reasons about is the one the service decodes
+     (k = sw / image width, the same mapping the decoded image would have given). */
+  const jpeg = source && source.jpegBlob;
+  if(currentHw === 'backend' && jpeg && source.videoWidth && source.videoHeight
+     && Math.max(source.videoWidth, source.videoHeight) <= FRAME_MAX_SIDE){
+    return {width: source.videoWidth, height: source.videoHeight, k: sw / source.videoWidth,
+            blob: Promise.resolve(jpeg)};
+  }
   const bmp = await createImageBitmap(source);
   const image = await decodeToBgr(bmp);
   if(typeof bmp.close === 'function') bmp.close();
-  return {image, k: sw / image.width};
+  return {image, width: image.width, height: image.height, k: sw / image.width};
 }
 
 /* Stages are separated so the capture strategy below can run them at different
@@ -644,17 +706,23 @@ async function analyze(source, sw, sh){
 
 
 /* ---------- measurement: per-stage rows, p50/p95 ---------- */
-const PERF = {rows: [], cap: 400, decisionMs: null};
+const PERF = {rows: [], cap: 400, count: 0, decisionMs: null, dropped: 0};   /* count = every frame since the reset; rows keeps only the last `cap` for p50/p95 */
 function perfAdd(row){
-  PERF.rows.push(row);
+  PERF.rows.push(row); PERF.count++;
   while(PERF.rows.length > PERF.cap) PERF.rows.shift();
   const el = $('#stratStat');
   if(el){
     const s = perfSummary();
-    el.textContent = 'tespit ' + (s.det ? s.det.p50 : '-') + ' ms · tanıma ' + (s.emb ? s.emb.p50 : '-') +
-      ' ms · kare ' + (s.total ? s.total.p50 : '-') + ' ms (p95 ' + (s.total ? s.total.p95 : '-') + ') · ' +
-      PERF.rows.length + ' kare · tespit %' + (s.detRate === null ? '-' : Math.round(s.detRate * 100)) +
-      ' · karar ' + (s.decisionMs === null ? '-' : (s.decisionMs / 1000).toFixed(1) + ' s');
+    /* backend runs detect + embed inside one /v1/analyze call, so the two stages are one number and
+       the server's own ms sits next to it instead of a recognition column reading 0 */
+    const one = currentHw === 'backend' && STRAT.embEvery <= 1;
+    el.textContent = (one ? 'tespit+tanıma ' : 'tespit ') + (s.det ? s.det.p50 : '-') + ' ms · ' +
+      (one ? (s.srv ? 'sunucu ' + s.srv.p50 + ' ms · ' : '')
+           : 'tanıma ' + (s.emb ? s.emb.p50 : '-') + ' ms · ') +
+      'kare ' + (s.total ? s.total.p50 : '-') + ' ms (p95 ' + (s.total ? s.total.p95 : '-') + ') · ' +
+      PERF.count + ' kare · tespit %' + (s.detRate === null ? '-' : Math.round(s.detRate * 100)) +
+      ' · karar ' + (s.decisionMs === null ? '-' : (s.decisionMs / 1000).toFixed(1) + ' s') +
+      (PIPE.active ? ' · atılan çift ' + PERF.dropped : '');
   }
 }
 function perfPct(values, p){
@@ -665,19 +733,31 @@ function perfPct(values, p){
 }
 function perfSummary(){
   const pick = (key) => PERF.rows.map(r => r[key]).filter(v => v !== null && v !== undefined);
-  const det = pick('det_ms'), emb = pick('align_embed'), total = pick('total');
+  const det = pick('det_ms'), emb = pick('align_embed'), total = pick('total'), srv = pick('srv_ms');
   const out = {
     n: PERF.rows.length,
     det: det.length ? {p50: perfPct(det,50), p95: perfPct(det,95)} : null,
     emb: emb.length ? {p50: perfPct(emb,50), p95: perfPct(emb,95)} : null,
     total: total.length ? {p50: perfPct(total,50), p95: perfPct(total,95)} : null,
+    /* the server's own ms for the one call (backend only); null elsewhere, so it prints nothing */
+    srv: srv.length ? {p50: perfPct(srv,50), p95: perfPct(srv,95)} : null,
     detRate: PERF.rows.length ? PERF.rows.filter(r => r.det).length / PERF.rows.length : null,
     decisionMs: PERF.decisionMs,
   };
   return out;
 }
 window.__perf = () => ({summary: perfSummary(), rows: PERF.rows.slice(-30)});
-window.__perfReset = () => { PERF.rows = []; PERF.decisionMs = null; };
+window.__perfReset = () => { PERF.rows = []; PERF.count = 0; PERF.decisionMs = null; PERF.dropped = 0; };
+/* the camera loop's own pieces, exposed like __perf: fetch a source frame and track one frame
+   without the gallery gate startCamera() enforces (testing/measurement hook) */
+window.__loop = {refresh: refreshSource, source: camSource, reset: resetTrack,
+  track: (s, sw, sh, t, pre) => {   /* direct harness call: keep the zone out (review 0339/2) */
+    const z = ZONE.on; ZONE.on = false;
+    try { return trackFrame(s, sw, sh, t, pre); } finally { ZONE.on = z; }
+  },
+  /* test hooks: run the camera loop without the gallery gate; meas = the 60 s measurement's start/finish */
+  run: (door) => { cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null; startLoop(door || 'main'); },
+  stop: () => stopCamera(), meas: (s) => meaStart(s), measEnd: () => meaFinish()};
 
 /* ---------- capture strategy: detect every k frames, embed every m ----------
    One face is tracked (the door looks at one person). Between detections the box
@@ -695,35 +775,169 @@ function resetTrack(){
 function shiftBox(b, dx, dy){ return [b[0]+dx, b[1]+dy, b[2]+dx, b[3]+dy]; }
 function shiftKps(k, dx, dy){ return k ? k.map((v,idx) => v + (idx % 2 === 0 ? dx : dy)) : null; }
 
-async function trackFrame(source, sw, sh, template){
+/* ---------- zone: only faces inside a drawn polygon and close enough are recognized ----------
+   Frigate/nvdsanalytics pattern: membership is tested at ONE reference point of the box; for a face
+   the bottom-center of the bbox (the chin line) is that point. Distance is not measured in metres
+   (pinhole d = f*H/h would need the camera's f): the face-box height as a % of the frame height is
+   the distance proxy and the threshold is that percentage. All coordinates are normalised (0-1),
+   so the zone survives a stream resolution change. Brief: staj/notlar/y7-zone-arastirma.md */
+const ZONE = {pts: null, on: false, minH: 12, editing: false, draft: []};
+try {
+  const zp = localStorage.getItem('yuzc.zone.pts'); if(zp) ZONE.pts = JSON.parse(zp);
+  /* syntax is not validity: a malformed polygon (flat array, non-numeric pairs) would pass every
+     gate and silently block all faces - discard it instead (review 0339/5) */
+  if(!Array.isArray(ZONE.pts) || ZONE.pts.length < 3 ||
+     !ZONE.pts.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) ZONE.pts = null;
+  ZONE.on = localStorage.getItem('yuzc.zone.on') === '1';
+  const zh = parseInt(localStorage.getItem('yuzc.zone.minH'), 10); if(zh >= 1 && zh <= 80) ZONE.minH = zh;
+} catch(e){}
+function zoneSaveLocal(){
+  try {
+    if(ZONE.pts) localStorage.setItem('yuzc.zone.pts', JSON.stringify(ZONE.pts)); else localStorage.removeItem('yuzc.zone.pts');
+    localStorage.setItem('yuzc.zone.on', ZONE.on ? '1' : '0');
+    localStorage.setItem('yuzc.zone.minH', String(ZONE.minH));
+  } catch(e){}
+}
+function zoneSave(){
+  /* the zone is door policy, not a per-browser setting: it is stored in the service (zone.json) so
+     every client sees the same one (2026-11-23, log 0340); localStorage stays only as the offline cache */
+  zoneSaveLocal();
+  if(!BE.ok) return;
+  fetch(BE.url.replace(/\/+$/, '') + '/v1/zone', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({pts: ZONE.pts, on: ZONE.on, minH: ZONE.minH})})
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); })
+    .catch(e => { zoneMsg('zone sunucuya yazılamadı: ' + String(e.message || e)); });
+}
+async function zoneLoadServer(){
+  /* boot: the service wins over the cache - a zone drawn on another client arrives here too */
+  if(!BE.ok) return;
+  try {
+    const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/zone', {cache:'no-store'});
+    if(!r.ok) return;
+    const z = await r.json();
+    if(z.pts === null) ZONE.pts = null;
+    else if(Array.isArray(z.pts) && z.pts.length >= 3 &&
+            z.pts.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))) ZONE.pts = z.pts;
+    if(typeof z.on === 'boolean') ZONE.on = z.on;
+    if(Number.isFinite(z.minH)) ZONE.minH = Math.min(80, Math.max(1, Math.round(z.minH)));
+    zoneSaveLocal();
+    syncZoneUi(); drawZonePrev();
+  } catch(e){}
+}
+function zoneActive(){ return ZONE.on && ZONE.pts && ZONE.pts.length >= 3; }
+function polyArea(pts){
+  /* shoelace on normalised coordinates; a near-zero-area polygon blocks every face (review 0339/6) */
+  let a = 0;
+  for(let i = 0, j = pts.length - 1; i < pts.length; j = i++){
+    a += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]);
+  }
+  return Math.abs(a / 2);
+}
+/* PNPOLY (W. R. Franklin) ray casting, on normalised coordinates */
+function ptInPoly(px, py, pts){
+  let inside = false;
+  for(let i = 0, j = pts.length - 1; i < pts.length; j = i++){
+    const xi = pts[i][0], yi = pts[i][1], xj = pts[j][0], yj = pts[j][1];
+    if(((yi > py) !== (yj > py)) && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}
+/* A face enters recognition only inside the zone and at/above the closeness threshold.
+   why = 'uzak' (below minH) or 'dışarıda' (bottom-center outside the polygon). */
+function faceAllowed(b, sw, sh){
+  if(!zoneActive()) return {ok: true, why: null};
+  if((b[3] - b[1]) / sh * 100 < ZONE.minH) return {ok: false, why: 'uzak'};
+  if(!ptInPoly((b[0] + b[2]) / 2 / sw, b[3] / sh, ZONE.pts)) return {ok: false, why: 'dışarıda'};
+  return {ok: true, why: null};
+}
+
+/* `pre` = {r, rt}: an /v1/sources/{name}/analyze result already in hand (pipeline mode) and its round trip in ms;
+   the call and the frame conversion are skipped, everything after them is the same code. */
+async function trackFrame(source, sw, sh, template, pre){
   const t0 = performance.now();
   const i = TRACK.i++;
-  const row = {i, det:false, emb:false, box:null, det_ms:0, decode:0, align_embed:0, score:null, name:null, total:0, suspect:false};
-  const frame = await toFrame(source, sw);
+  const row = {i, det:false, emb:false, box:null, det_ms:0, decode:0, align_embed:0, srv_ms:null, score:null, name:null, total:0, suspect:false};
+  const frame = pre ? {k: sw / pre.r.width} : await toFrame(source, sw);
   /* The service detects in ~70 ms on the Jetson (TensorRT), so a fresh detection every frame is cheap
      and the landmarks never drift; skipping detections only pays where the detector is slow (WASM). */
   const detEvery = currentHw === 'backend' ? 1 : STRAT.detEvery;
   const wantDet = !TRACK.box || detEvery <= 1 || (i % detEvery === 0) || TRACK.age >= STRAT.coast;
-  if(wantDet){
+  /* Detect + embed every frame on the service: /v1/analyze does both in ONE round trip and returns
+     each face's vector, so the second upload of the same image disappears. This branch covers the
+     backend default (detEvery 1, embEvery 1 below). Any other cadence keeps the two calls: a coasted
+     box is a prediction, not a detected face, and /v1/embed only takes landmarks. A live camera frame
+     has no jpegBlob, so beCall() still encodes it once - the saving there is the round trip only. */
+  const oneCall = !!pre || (currentHw === 'backend' && detEvery <= 1 && STRAT.embEvery <= 1);
+  let carriedEmb = null;
+  if(oneCall){
+    const t1 = performance.now();
+    const r = pre ? pre.r : await beCall('/v1/analyze', frame);
+    const k = frame.k; let found = []; let blocked = null;
+    for(const f of (r.faces || [])){
+      const box = f.bbox.map(v => v * k);
+      if(box[2]-box[0] < 14 || box[3]-box[1] < 14) continue;
+      const kps = [];
+      f.kps.forEach(p => kps.push(p[0] * k, p[1] * k));
+      found.push({bbox: box, kps, score: f.score, emb: Float32Array.from(f.embedding)});
+    }
+    found.sort((p,q) => area(q.bbox) - area(p.bbox));
+    /* zone: faces outside the polygon or too far are kept for the overlay, never tracked/embedded */
+    if(zoneActive()){
+      blocked = []; const ok = [];
+      for(const f of found){
+        const a = faceAllowed(f.bbox, sw, sh);
+        if(a.ok) ok.push(f); else blocked.push({bbox: f.bbox, why: a.why});
+      }
+      found = ok;
+      row.blocked = blocked;
+    }
+    row.det = true; row.det_ms = pre ? pre.rt : performance.now() - t1;
+    if(pre){ row.fid = r.frame_id; row.waited_ms = typeof r.waited_ms === 'number' ? Math.round(r.waited_ms) : null; }
+    row.srv_ms = typeof r.ms === 'number' ? Math.round(r.ms * 10) / 10 : null;
+    const f = found[0];
+    if(f){
+      if(TRACK.box){ TRACK.vx = f.bbox[0] - TRACK.box[0]; TRACK.vy = f.bbox[1] - TRACK.box[1]; }
+      TRACK.box = f.bbox; TRACK.kps = f.kps; TRACK.score = f.score; TRACK.age = 0;
+      carriedEmb = f.emb;
+    } else {
+      TRACK.box = null; TRACK.kps = null; TRACK.score = null; TRACK.best = null; TRACK.vx = 0; TRACK.vy = 0;
+    }
+  } else if(wantDet){
     const d = await detectStage(frame);
     row.det = true; row.det_ms = d.ms.det; row.decode = d.ms.decode;
-    const f = d.faces[0];
+    let dfaces = d.faces;
+    if(zoneActive()){
+      row.blocked = []; const ok = [];
+      for(const fc of dfaces){
+        const a = faceAllowed(fc.bbox, sw, sh);
+        if(a.ok) ok.push(fc); else row.blocked.push({bbox: fc.bbox, why: a.why});
+      }
+      dfaces = ok;
+    }
+    const f = dfaces[0];
     if(f){
       if(TRACK.box){ TRACK.vx = f.bbox[0] - TRACK.box[0]; TRACK.vy = f.bbox[1] - TRACK.box[1]; }
       TRACK.box = f.bbox; TRACK.kps = f.kps; TRACK.score = f.score; TRACK.age = 0;
     } else {
-      TRACK.box = null; TRACK.kps = null; TRACK.score = null; TRACK.vx = 0; TRACK.vy = 0;
+      TRACK.box = null; TRACK.kps = null; TRACK.score = null; TRACK.best = null; TRACK.vx = 0; TRACK.vy = 0;
     }
   } else {
     TRACK.box = shiftBox(TRACK.box, TRACK.vx, TRACK.vy);
     TRACK.kps = shiftKps(TRACK.kps, TRACK.vx, TRACK.vy);
     TRACK.age++;
+    /* a coasted box that left the zone (or fell below minH) is a lost track: re-detect next frame */
+    if(zoneActive() && !faceAllowed(TRACK.box, sw, sh).ok){
+      TRACK.box = null; TRACK.kps = null; TRACK.score = null; TRACK.best = null; TRACK.vx = 0; TRACK.vy = 0;
+    }
   }
   if(TRACK.box){
     row.box = TRACK.box;
     const wantEmb = STRAT.embEvery <= 1 || (i % STRAT.embEvery === 0);
     if(wantEmb){
-      const e = await embedStage(frame, {bbox: TRACK.box, kps: TRACK.kps, mode: 'align'});
+      /* the analyze() call already embedded this face: use that vector instead of uploading the
+         same image again (backend default). align_embed stays 0 - the server's ms is in row.srv_ms. */
+      const e = carriedEmb ? {emb: carriedEmb, ms: 0}
+        : await embedStage(frame, {bbox: TRACK.box, kps: TRACK.kps, mode: 'align'});
       row.emb = true; row.align_embed = e.ms;
       if(MEAS.on) row.vec = e.emb;
       if(template){ row.templateScore = dot(template, e.emb); }
@@ -741,7 +955,7 @@ async function trackFrame(source, sw, sh, template){
       }
     }
   }
-  row.total = performance.now() - t0;
+  row.total = pre ? pre.rt : performance.now() - t0;
   perfAdd(row);
   return row;
 }
@@ -1160,12 +1374,12 @@ function describeStep(index, step, shot, session){
   return bits.join(' · ');
 }
 
-function enrollSource(){ return SRC.name ? $('#enrollSrc') : $('#enrollVideo'); }
+function enrollSource(){ return ENROLL_SRC.name ? $('#enrollSrc') : $('#enrollVideo'); }
 async function enrollOpen(){
-  if(SRC.name){
+  if(ENROLL_SRC.name){
     if(currentHw !== 'backend' || !BE.ok){ enrollSay('RTSP kaynağı için arka uç bağlı olmalı', true); return; }
     if(enrollState.stream) return;
-    try { await refreshSource($('#enrollSrc')); }
+    try { await refreshSource($('#enrollSrc'), ENROLL_SRC.name); }
     catch(e){ enrollSay('kaynak açılmadı: ' + (e.message || e), true); return; }
     enrollState.stream = {getTracks: () => []};
     $('#enrollVideo').classList.add('hidden');
@@ -1173,11 +1387,11 @@ async function enrollOpen(){
     $('#enrollCam').textContent = 'Kamerayı kapat';
     $('#enrollShot').disabled = false;
     renderGuidePills(null);
-    enrollSay('kaynak ' + SRC.name + ' açık · kişiyi çerçeveye al, ad soyad yaz, "kameradan kaydet"');
+    enrollSay('kaynak ' + ENROLL_SRC.name + ' açık · kişiyi çerçeveye al, ad soyad yaz, "kameradan kaydet"');
     /* live preview: refresh the canvas until the camera is closed (enrollment refreshes it itself while busy) */
     (async () => {
-      while(enrollState.stream && SRC.name){
-        if(!enrollState.busy){ try { await refreshSource($('#enrollSrc')); } catch(e){ enrollSay('kaynak hatası: ' + (e.message || e), true); } }
+      while(enrollState.stream && ENROLL_SRC.name){
+        if(!enrollState.busy){ try { await refreshSource($('#enrollSrc'), ENROLL_SRC.name); } catch(e){ enrollSay('kaynak hatası: ' + (e.message || e), true); } }
         await new Promise(r => setTimeout(r, 150));
       }
     })();
@@ -1229,7 +1443,7 @@ async function enrollStep(session, step, index, canvas, cx){
     if(session.cancel) return 'cancelled';
     if(session.skip && index > 0) return 'skipped';
     await new Promise(r => setTimeout(r, ENROLL.gapMs));
-    if(SRC.name){ try { await refreshSource(video); } catch(e){ enrollSay('kaynak hatası: ' + (e.message || e), true); continue; } }
+    if(ENROLL_SRC.name){ try { await refreshSource(video, ENROLL_SRC.name); } catch(e){ enrollSay('kaynak hatası: ' + (e.message || e), true); continue; } }
     cx.drawImage(video, 0, 0, canvas.width, canvas.height);
     const res = await analyze(canvas, canvas.width, canvas.height);
     const face = res.faces[0];
@@ -1821,55 +2035,67 @@ function renderPolicy(){
   updateStateChip();
 }
 
-const DB_NAME = 'yuz-uniface-client';   /* not 'yuz-playground': IndexedDB is per origin, and those vectors are another model's */
-function idb(){
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => { req.result.createObjectStore('kv'); };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+/* ---------- gallery store: central ONLY, the box holds it (logs 0348 + 0349) ----------
+   Nothing persists in this browser: the page pulls the gallery from the service on every
+   connect/switch and pushes every mutation immediately. The dual-store dance (IndexedDB cache
+   + LWW + merge offers) cost more than it gave - operator decision 2026-11-30. Accepted
+   trade-off: with the backend unreachable there is no gallery (the door page depends on the
+   box, which is the door's own service anyway). The version survives as a guard on the
+   SERVER side (a stale tab cannot flatten a newer enrollment) and against the pull echo
+   below (an in-memory state that is already newer than the pulled one is not reverted). */
+function gallerySnapshot(version){
+  return {version: version, threshold: G.threshold, stats: G.stats, ready: G.ready,
+          store: G.store.toJSON(),
+          ids: G.ids.map(i => ({name: i.name, role: i.role,
+            templates: i.templates.map(t => Array.from(t)),
+            refused: i.refused.map(r => ({src: r.src, reason: r.reason}))}))};
+}
+function galleryPush(payload){
+  /* fire-and-forget like the metrics rows - the door flow never waits for a store. The
+     central copy drops `store`: it is the same vectors twice (measured 9.5 of 16.1 MB) and
+     applyGalleryPayload rebuilds the index from the templates. */
+  if(!BE.ok) return;
+  const slim = Object.assign({}, payload, {store: null});
+  fetch(BE.url.replace(/\/+$/, '') + '/v1/gallery', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({set: currentSet, version: payload.version, payload: slim})})
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); })
+    .catch(() => {});
 }
 async function saveState(){
-  try {
-    const db = await idb();
-    const payload = {
-      threshold: G.threshold, stats: G.stats, ready: G.ready, store: G.store.toJSON(),
-      ids: G.ids.map(i => ({name: i.name, role: i.role,
-        templates: i.templates.map(t => Array.from(t)),
-        refused: i.refused.map(r => ({src: r.src, reason: r.reason}))}))
-    };
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction('kv', 'readwrite');
-      tx.objectStore('kv').put(payload, 'gallery:' + currentSet);
-      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
-    });
-  } catch(e){ /* kalıcılık başarısız olsa da akış durmaz */ }
+  G.version = Date.now();               /* every mutation bumps the version: the server keeps a stale tab honest */
+  galleryPush(gallerySnapshot(G.version));
 }
-async function loadState(){
+function applyGalleryPayload(payload){
+  /* a payload -> G. Empty ids = a cleared gallery, not a failure. */
+  G.version = payload.version || 0;
+  G.ids = (payload.ids || []).map(i => ({name: i.name, role: i.role,
+    templates: (i.templates || []).map(t => new Float32Array(t)),
+    refused: i.refused || [], raw: []}));
+  G.threshold = payload.threshold || 0;
+  G.stats = payload.stats || null;
+  G.ready = !!payload.ready;
+  /* no store travels centrally: always rebuild the search index from the templates */
+  rebuildStore();
+  renderTables();
+  if(G.ready){ enableTabs(); renderPolicy(); }
+}
+async function galleryPull(){
+  if(!BE.ok) return null;
   try {
-    const db = await idb();
-    const payload = await new Promise((resolve, reject) => {
-      const tx = db.transaction('kv', 'readonly');
-      const req = tx.objectStore('kv').get('gallery:' + currentSet);
-      req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error);
-    });
-    if(!payload || !payload.ids || !payload.ids.length) return false;
-    G.ids = payload.ids.map(i => ({name: i.name, role: i.role,
-      templates: (i.templates || []).map(t => new Float32Array(t)),
-      refused: i.refused || [], raw: []}));
-    G.threshold = payload.threshold || 0;
-    G.stats = payload.stats || null;
-    G.ready = !!payload.ready;
-    /* prefer the saved index; if it is missing or disagrees with the templates, rebuild it */
-    let loaded = false;
-    try { loaded = G.store.load(payload.store); } catch(e){ loaded = false; }
-    if(!loaded || !storeInSync()) rebuildStore();
-    renderTables();
-    if(G.ready){ enableTabs(); renderPolicy(); }
-    return true;
-  } catch(e){ return false; }
+    const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/gallery?set=' + encodeURIComponent(currentSet), {cache:'no-store'});
+    if(!r.ok) return null;
+    return (await r.json()).payload || null;
+  } catch(e){ return null; }
+}
+async function gallerySyncServer(){
+  /* connect/engine-switch/hardware-switch: the box's gallery becomes this tab's gallery.
+     Mutations push on their own; a pull never reverts a newer in-memory state (its own echo). */
+  if(!BE.ok) return;
+  const remote = await galleryPull();
+  const rIds = (remote && remote.ids) || [];
+  if(remote && rIds.length && ((remote.version || 0) > (G.version || 0) || !G.ids.length)){
+    applyGalleryPayload(remote);
+  }
 }
 async function clearState(){
   G.ids = []; G.threshold = 0; G.stats = null; G.ready = false; G.store.clear();
@@ -1881,14 +2107,7 @@ async function clearState(){
   document.querySelectorAll('#tabs button').forEach(b => { if(b.dataset.tab !== 'galeri' && b.dataset.tab !== 'donanim') b.disabled = true; });
   setTab('galeri');
   renderTables();
-  try {
-    const db = await idb();
-    await new Promise((resolve) => {
-      const tx = db.transaction('kv', 'readwrite');
-      tx.objectStore('kv').delete('gallery');
-      tx.oncomplete = resolve; tx.onerror = resolve;
-    });
-  } catch(e){}
+  await saveState();   /* empty payload + fresh version: the clear reaches the central store, then every device */
 }
 
 /* ---------- gate decision (port of gallery.decide_visit) ---------- */
@@ -1905,6 +2124,15 @@ function decideVisit(frames, allowed){
   }
   if(allowed && allowed.indexOf(winner) === -1){
     return {decision:'deny', reason:'not_authorized', identity:winner, votes:count, n:frames.length, identified:true};
+  }
+  /* Liveness gate (log 0353): the door opens only if the winner's frames look live.
+     MN3 p_live measured 0.73 on real visits vs 0.27-0.31 on photo attacks -> threshold 0.50.
+     Missing evidence (browser-local engine, pad model off) leaves the gate silent:
+     fail-open on no-evidence, fail-closed on a measured low score. */
+  const pads = frames.filter(f => f.name === winner && f.above && f.pad !== undefined && f.pad !== null)
+                     .map(f => f.pad).sort((a, b) => a - b);
+  if(pads.length && pads[Math.floor(pads.length / 2)] < 0.5){
+    return {decision:'deny', reason:'liveness', identity:winner, votes:count, n:frames.length, identified:true};
   }
   return {decision:'allow', reason:'majority', identity:winner, votes:count, n:frames.length, identified:true};
 }
@@ -1924,7 +2152,7 @@ function hud(state, detail){
   if(s) s.textContent = state;
   if(d) d.innerHTML = detail || '';
 }
-function drawOverlay(faces, sw, sh){
+function drawOverlay(faces, sw, sh, blocked){
   const c = $('#overlay');
   if(!c || !sw) return;
   if(c.width !== sw){ c.width = sw; }
@@ -1943,13 +2171,28 @@ function drawOverlay(faces, sw, sh){
       ctx.fillText(label, b[0] + 2, Math.max(14, b[1] - 6));
     }
   });
+  /* the zone is NEVER drawn on the camera view (log 0340): its polygon lives only on the
+     policy tab's preview canvas; blocked faces still show here as gray dashed boxes */
+  /* blocked faces: gray dashed box + the zone's reason, never a score */
+  (blocked || []).forEach(f => {
+    const b = f.bbox;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(60,60,60,.8)';
+    ctx.fillStyle = 'rgba(60,60,60,.9)';
+    ctx.lineWidth = Math.max(1.5, sw/420);
+    ctx.setLineDash([Math.max(4, sw/100), Math.max(3, sw/130)]);
+    ctx.strokeRect(b[0], b[1], b[2]-b[0], b[3]-b[1]);
+    ctx.font = Math.max(11, Math.round(sw/56)) + 'px monospace';
+    ctx.fillText(f.why === 'uzak' ? 'uzak' : 'zone dışı', b[0] + 2, Math.max(13, b[1] - 5));
+    ctx.restore();
+  });
 }
 function snapshot(source, face, sw, sh){
   const w = 104, h = Math.round(w * (sh/sw || 0.75));
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const ctx = c.getContext('2d');
-  ctx.drawImage(source, 0, 0, sw, sh, 0, 0, w, h);
+  ctx.drawImage(source, 0, 0, source.videoWidth || source.width || sw, source.videoHeight || source.height || sh, 0, 0, w, h);
   if(face){
     const s = w / sw;
     ctx.strokeStyle = '#C0432A';
@@ -1977,7 +2220,7 @@ async function startCamera(){
       $('#stage').classList.remove('hidden');
       cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null;
       hud('yüz aranıyor', 'kapı: ' + door + ' · eşik ' + fmt(G.threshold) + ' · kaynak ' + SRC.name);
-      loopCamera(door);
+      startLoop(door);
     } catch(e){ hud('kaynak açılamadı', String(e.message || e)); SRC.name = ''; }
     return;
   }
@@ -2005,7 +2248,9 @@ async function startCamera(){
   }
 }
 function stopCamera(){
-  cam.running = false;
+  cam.running = false; pipeStop();
+  /* the camera no longer hosts the zone drawing (log 0340): stopping it must NOT cancel a
+     policy-tab drawing in progress */
   if(cam.stream){ cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
   const v = $('#video');
   if(v) v.srcObject = null;
@@ -2014,6 +2259,270 @@ function stopCamera(){
   drawOverlay([], 1, 1);
 }
 
+/* ---------- pipeline: display and analysis as two loops (backend + a service source) ----------
+   The sequential loop pays GET frame + POST analyze + draw one after the other, so it can never beat
+   1 / (sum). Here the display loop pulls frames as fast as the service hands them out, and analysis is
+   `slots` POST /v1/sources/{name}/analyze?after=<id> requests kept in flight: the service analyses its OWN
+   newest frame (no upload) and hands two concurrent requests two different frames. A result carries its
+   frame_id; a small ring of the last frames lets the overlay/thumbnail use the frame it was computed on.
+   A result whose frame_id is not newer than the last accepted one is dropped (PERF.dropped).
+   Fallback: window.__setPipe(0), or the route answering 404 (old service) -> the sequential loopCamera. */
+const PIPE = {on: true, slots: 2, token: 0, active: false, lastId: 0, shown: 0, ring: [], ringMax: 6,
+              ctrls: new Set(), timers: new Map(), fellBack: false, getGapMs: 36,
+              stream: true, mode: '', door: 'main', iv: 0, vswitch: false, shownId: 0, lag: 0, bytes: 0, results: 0, rung: 0, rungLog: [],
+              adapt: {down: 0, up: 0}, rungs: [[80, 0, 25], [70, 480, 25], [55, 384, 20], [45, 320, 15], [40, 256, 10]]};   /* [jpeg q, width, fps] */
+window.__setPipe = (n, stream) => { PIPE.on = n === undefined ? true : !!n; if(n >= 1) PIPE.slots = Math.min(4, Math.round(n)); if(stream !== undefined) PIPE.stream = !!stream; return {on: PIPE.on, slots: PIPE.slots, stream: PIPE.stream}; };
+window.__pipe = () => ({on: PIPE.on, active: PIPE.active, slots: PIPE.slots, lastId: PIPE.lastId, shown: PIPE.shown,
+                        dropped: PERF.dropped, ring: PIPE.ring.map(e => e.id), inflight: PIPE.ctrls.size,
+                        timers: PIPE.timers.size, fellBack: PIPE.fellBack, mode: PIPE.mode, rung: PIPE.rung, rungLog: PIPE.rungLog, lag: PIPE.lag,
+                        results: PIPE.results, bytes: PIPE.bytes});
+function pipeSleep(ms){
+  return new Promise(res => {
+    const t = setTimeout(() => { PIPE.timers.delete(t); res(); }, ms);
+    PIPE.timers.set(t, res);
+  });
+}
+/* cancel everything in flight: later results find a newer token and are ignored, timers are cleared */
+function pipeStop(){
+  PIPE.token++; PIPE.active = false; clearInterval(PIPE.iv);
+  PIPE.ctrls.forEach(c => { try { c.abort(); } catch(e){} }); PIPE.ctrls.clear();
+  PIPE.timers.forEach((res, t) => { clearTimeout(t); res(); }); PIPE.timers.clear();
+  PIPE.ring.forEach(e => { try { e.bmp.close(); } catch(e2){} }); PIPE.ring = [];
+}
+function pipeUrl(tail){ return BE.url.replace(/\/+$/, '') + '/v1/sources/' + encodeURIComponent(SRC.name) + tail; }
+function startLoop(door){
+  if(PIPE.on && SRC.name && currentHw === 'backend') pipeStart(door);
+  else loopCamera(door);
+}
+function pipeStart(door){
+  pipeStop();
+  const tok = PIPE.token;
+  PIPE.active = true; PIPE.fellBack = false; PIPE.lastId = 0; PIPE.shown = 0; PIPE.door = door;
+  PIPE.shownId = 0; PIPE.lag = 0; PIPE.bytes = 0; PIPE.results = 0; PIPE.rung = 0; PIPE.rungLog = []; PIPE.vswitch = false;
+  resetTrack();
+  if(PIPE.stream && typeof ReadableStream !== 'undefined'){
+    PIPE.mode = 'stream';
+    pipeVideo(tok);
+    pipeStream(tok, door);
+    PIPE.iv = setInterval(() => pipeAdapt(tok), 250);
+  } else {
+    PIPE.mode = 'poll';
+    pipeDisplay(tok);
+    for(let i = 0; i < PIPE.slots; i++) pipeSlot(tok, door);
+  }
+}
+/* the stream routes are missing (older service) or keep failing: continue on the per-request routes */
+function pipeNoStream(tok){
+  if(PIPE.token !== tok) return;
+  PIPE.stream = false; PIPE.fellBack = true;
+  if(cam.running) pipeStart(PIPE.door);
+}
+function pipeAlive(tok){ return PIPE.token === tok && cam.running; }
+async function pipeDisplay(tok){
+  const c = $('#srcCanvas');
+  let lastShown = 0;
+  while(pipeAlive(tok)){
+    const ctl = new AbortController(); PIPE.ctrls.add(ctl);
+    const tGet = performance.now();
+    try {
+      const r = await fetch(pipeUrl('/frame'), {cache: 'no-store', signal: ctl.signal});
+      if(!r.ok) throw new Error('kaynak ' + SRC.name + ': ' + r.status);
+      const id = parseInt(r.headers.get('X-Frame-Id') || '0', 10) || 0;
+      const blob = await r.blob();
+      if(!pipeAlive(tok)) break;
+      if(id && id === lastShown){ await pipeSleep(PIPE.getGapMs / 2); continue; }   /* the camera is 25 fps: no second decode of the same frame */
+      lastShown = id;
+      const bmp = await createImageBitmap(blob);
+      if(!pipeAlive(tok)){ bmp.close(); break; }
+      if(c.width !== bmp.width || c.height !== bmp.height){ c.width = bmp.width; c.height = bmp.height; }
+      c.getContext('2d').drawImage(bmp, 0, 0);
+      c.videoWidth = bmp.width; c.videoHeight = bmp.height;
+      PIPE.shown++;
+      PIPE.ring.push({id, bmp});
+      while(PIPE.ring.length > PIPE.ringMax){ try { PIPE.ring.shift().bmp.close(); } catch(e){} }
+      /* pace to the camera (25 fps = 40 ms): a faster GET loop only fetches duplicates and takes CPU from the engine */
+      const left = PIPE.getGapMs - (performance.now() - tGet);
+      if(left > 1) await pipeSleep(left);
+    } catch(e){
+      if(!pipeAlive(tok)) break;
+      hud('kaynak hatası', String(e.message || e));
+      await pipeSleep(1000);
+    } finally { PIPE.ctrls.delete(ctl); }
+  }
+}
+async function pipeSlot(tok, door){
+  while(pipeAlive(tok)){
+    const ctl = new AbortController(); PIPE.ctrls.add(ctl);
+    const t0 = performance.now();
+    try {
+      const resp = await fetch(pipeUrl('/analyze?after=' + PIPE.lastId), {method: 'POST', signal: ctl.signal});
+      if((resp.status === 404 || resp.status === 405) && PIPE.token === tok){
+        /* an older service without the route answers 404, or 405 when its route table maps the
+           path to another method: drop to the sequential loop, once */
+        PIPE.fellBack = true; pipeStop();
+        if(cam.running) loopCamera(door);
+        return;
+      }
+      if(resp.status === 503){ await resp.text(); await pipeSleep(300); continue; }   /* stream still opening */
+      if(!resp.ok) throw new Error('arka uç ' + resp.status + ' ' + (await resp.text()).slice(0, 120));
+      const r = await resp.json();
+      const rt = performance.now() - t0;
+      if(!pipeAlive(tok)) return;
+      if(!(r.frame_id > PIPE.lastId)){ PERF.dropped++; continue; }
+      PIPE.lastId = r.frame_id;
+      const c = $('#srcCanvas');
+      const hit = PIPE.ring.find(e => e.id === r.frame_id);
+      const snapSrc = hit ? hit.bmp : c;          /* rolled out of the ring: the newest canvas stands in */
+      const row = await trackFrame(snapSrc, r.width, r.height, undefined, {r, rt});
+      if(!pipeAlive(tok)) return;
+      if(consumeRow(row, door, snapSrc, r.width, r.height)) return;
+    } catch(e){
+      if(!pipeAlive(tok)) return;
+      hud('çıkarım hatası', String(e.message || e));
+      await pipeSleep(500);
+    } finally { PIPE.ctrls.delete(ctl); }
+  }
+}
+
+/* ---- stream mode: two long-lived responses instead of a request per frame ----
+   /stream pushes one small result per analysed frame (the service analyses its newest frame continuously, so the
+   rate does not wait for a round trip; a slow link loses old results, never delays new ones). /video is the picture
+   on its own connection at the quality / width / fps of the current rung: a weak link walks down the ladder
+   (the picture gets coarser, the results are untouched) and back up when it recovers. Both messages are
+   u32 length + payload (wire.py). */
+let F16 = null;
+function f16table(){
+  if(F16) return F16;
+  F16 = new Float32Array(65536);
+  for(let u = 0; u < 65536; u++){
+    const e = (u >> 10) & 31, m = u & 1023, sg = (u >> 15) ? -1 : 1;
+    F16[u] = e === 0 ? sg * m * 5.960464477539063e-8 : e === 31 ? (m ? NaN : sg * Infinity) : sg * (1 + m / 1024) * Math.pow(2, e - 15);
+  }
+  return F16;
+}
+function decodeResult(m){
+  const dv = new DataView(m.buffer, m.byteOffset, m.byteLength), t = f16table();
+  const r = {frame_id: dv.getUint32(0, true), width: dv.getUint16(4, true), height: dv.getUint16(6, true),
+             ts: dv.getFloat64(8, true), ms: dv.getFloat32(16, true), faces: []};
+  const n = dv.getUint8(20);
+  let o = 21;
+  for(let i = 0; i < n; i++){
+    const f = {score: dv.getFloat32(o, true)}; o += 4;
+    f.bbox = [0, 1, 2, 3].map(j => dv.getFloat32(o + 4 * j, true)); o += 16;
+    f.kps = [0, 1, 2, 3, 4].map(j => [dv.getFloat32(o + 8 * j, true), dv.getFloat32(o + 8 * j + 4, true)]); o += 40;
+    const e = new Float32Array(512);
+    for(let j = 0; j < 512; j++) e[j] = t[dv.getUint16(o + 2 * j, true)];
+    o += 1024; f.embedding = e; r.faces.push(f);
+  }
+  return r;
+}
+/* GET `url`, hand each batch of complete messages to onMsgs(msgs) (awaited: a slow consumer pushes back on the link) */
+async function pipeRead(url, ctl, onMsgs){
+  const r = await fetch(url, {cache: 'no-store', signal: ctl.signal});
+  if(!r.ok || !r.body){ const e = new Error('akış ' + r.status); e.status = r.status; throw e; }
+  const rd = r.body.getReader();
+  let buf = new Uint8Array(0);
+  for(;;){
+    const {done, value} = await rd.read();
+    if(done) return;
+    if(buf.length){ const nb = new Uint8Array(buf.length + value.length); nb.set(buf); nb.set(value, buf.length); buf = nb; }
+    else buf = value;
+    const msgs = [];
+    let off = 0;
+    while(buf.length - off >= 4){
+      const n = new DataView(buf.buffer, buf.byteOffset + off, 4).getUint32(0, true);
+      if(buf.length - off - 4 < n) break;
+      msgs.push(buf.subarray(off + 4, off + 4 + n)); off += 4 + n;
+    }
+    buf = buf.subarray(off);
+    if(msgs.length && await onMsgs(msgs) === false){ try { rd.cancel(); } catch(e){} return; }
+  }
+}
+async function pipeStream(tok, door){
+  let fails = 0;
+  while(pipeAlive(tok)){
+    const ctl = new AbortController(); PIPE.ctrls.add(ctl);
+    try {
+      await pipeRead(pipeUrl('/stream?fmt=bin'), ctl, async (msgs) => {
+        fails = 0;
+        if(!pipeAlive(tok)) return false;
+        PERF.dropped += msgs.length - 1;                /* only the newest of a burst is worth acting on */
+        const r = decodeResult(msgs[msgs.length - 1]);
+        if(!(r.frame_id > PIPE.lastId)){ PERF.dropped++; return; }
+        PIPE.lastId = r.frame_id; PIPE.results++;
+        const hit = PIPE.ring.length ? PIPE.ring.reduce((a, e) => Math.abs(e.id - r.frame_id) < Math.abs(a.id - r.frame_id) ? e : a) : null;
+        const snapSrc = hit && Math.abs(hit.id - r.frame_id) <= 6 ? hit.bmp : $('#srcCanvas');
+        /* no round trip exists here: "kare" is the service's own analysis time of this frame */
+        const row = await trackFrame(snapSrc, r.width, r.height, undefined, {r, rt: r.ms});
+        if(!pipeAlive(tok)) return false;
+        if(consumeRow(row, door, snapSrc, r.width, r.height)) return false;
+      });
+    } catch(e){
+      if(!pipeAlive(tok)) return;
+      if(e.status === 404){ pipeNoStream(tok); return; }
+      hud('çıkarım hatası', String(e.message || e));
+    } finally { PIPE.ctrls.delete(ctl); }
+    if(!pipeAlive(tok)) return;
+    if(++fails >= 4){ pipeNoStream(tok); return; }
+    await pipeSleep(Math.min(1500, 250 * fails));
+  }
+}
+async function pipeVideo(tok){
+  const c = $('#srcCanvas');
+  let fails = 0;
+  while(pipeAlive(tok)){
+    const ctl = new AbortController(); PIPE.ctrls.add(ctl); PIPE.vctl = ctl;
+    const [q, w, fps] = PIPE.rungs[PIPE.rung];
+    try {
+      await pipeRead(pipeUrl('/video?q=' + q + '&w=' + w + '&fps=' + fps), ctl, async (msgs) => {
+        fails = 0;
+        if(!pipeAlive(tok)) return false;
+        PIPE.bytes += msgs.reduce((a, m) => a + m.length + 4, 0);
+        const m = msgs[msgs.length - 1];                /* newest picture of a burst */
+        const id = new DataView(m.buffer, m.byteOffset, 4).getUint32(0, true);
+        const bmp = await createImageBitmap(new Blob([m.subarray(12)], {type: 'image/jpeg'}));
+        if(!pipeAlive(tok)){ bmp.close(); return false; }
+        if(c.width !== bmp.width || c.height !== bmp.height){ c.width = bmp.width; c.height = bmp.height; }
+        c.getContext('2d').drawImage(bmp, 0, 0);
+        c.videoWidth = bmp.width; c.videoHeight = bmp.height;
+        PIPE.shown++; PIPE.shownId = id;
+        PIPE.ring.push({id, bmp});
+        while(PIPE.ring.length > PIPE.ringMax){ try { PIPE.ring.shift().bmp.close(); } catch(e){} }
+      });
+    } catch(e){
+      if(!pipeAlive(tok)) break;
+      if(e.status === 404){ pipeNoStream(tok); return; }
+      if(!PIPE.vswitch) hud('kaynak hatası', String(e.message || e));
+    } finally { PIPE.ctrls.delete(ctl); }
+    if(!pipeAlive(tok)) break;
+    if(PIPE.vswitch){ PIPE.vswitch = false; continue; }  /* a rung change reconnects at once */
+    if(++fails >= 4){ pipeNoStream(tok); return; }
+    await pipeSleep(Math.min(2000, 300 * fails));
+  }
+}
+/* walk the picture ladder by how far it lags behind the newest result (in frames; the camera is 25 fps):
+   > 12 frames for 1.5 s -> one rung down, <= 3 frames for 8 s -> one rung up. Results are never touched. */
+function pipeAdapt(tok){
+  if(!pipeAlive(tok) || PIPE.mode !== 'stream' || !PIPE.lastId) return;
+  const lag = PIPE.lastId - PIPE.shownId, now = performance.now(), a = PIPE.adapt;
+  PIPE.lag = lag;
+  if(lag > 12){
+    a.up = 0; a.down = a.down || now;
+    if(now - a.down > 1500 && PIPE.rung < PIPE.rungs.length - 1) pipeRung(PIPE.rung + 1);
+  } else if(lag <= 3){
+    a.down = 0; a.up = a.up || now;
+    if(now - a.up > 8000 && PIPE.rung > 0) pipeRung(PIPE.rung - 1);
+  } else { a.down = a.up = 0; }
+}
+function pipeRung(n){
+  PIPE.rung = n; PIPE.adapt = {down: 0, up: 0}; PIPE.vswitch = true;
+  PIPE.rungLog.push([Math.round(performance.now() - cam.start), n]);
+  try { PIPE.vctl.abort(); } catch(e){}
+}
+
+/* The service answers in ~100 ms and the loop awaits it, so nothing can pile up: a pause between frames
+   only wastes frame rate. The pause stays for the in-browser engines, where inference hogs the page. */
+function loopGap(){ return currentHw === 'backend' ? 0 : STRAT.gapMs; }
 async function loopCamera(door){
   if(!cam.running) return;
   const v = camSource();
@@ -2034,28 +2543,112 @@ async function loopCamera(door){
     return;
   }
   if(!cam.running) return;
+  if(consumeRow(row, door, v, v.videoWidth, v.videoHeight)) return;
+  cam.timer = setTimeout(() => loopCamera(door), loopGap());
+}
+
+/* ---------- metrics: the page's own recognition records, JSONL on the box (log 0343) ----------
+   Decision rows and operator feedback are always recorded while the backend is connected: one
+   row per visit, cheap. The `metrik kaydı` switch adds the per-vote rows (the genuine/impostor
+   score distribution; ~1 row per analysed frame while a visit runs) AND the voting frames
+   themselves (metrics/frames/, log 0346) - debug is rows plus pixels. The switch is ON by
+   default (log 0347): only an explicit uncheck turns it off. A failed POST is counted,
+   never raised - the door loop must not wait for a log. */
+/* ON by default (operator decision, log 0347): an absent key or '1' keeps recording; only an
+   explicit uncheck writes '0' and keeps it off. A browser that never touched the box records. */
+const METRICS = {on: true, lost: 0, last: null};
+try { METRICS.on = localStorage.getItem('yuzc.metrics') !== '0'; } catch(e){}
+function metricsPost(obj){
+  if(!BE.ok) return null;
+  obj.ts = obj.ts || Date.now();
+  fetch(BE.url.replace(/\/+$/, '') + '/v1/metrics', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify(obj)})
+    .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); })
+    .catch(() => { METRICS.lost++; });
+  return obj;
+}
+function metricsVote(row, door, sw, sh){
+  if(!METRICS.on || !row.emb || !row.det || row.name === null) return null;
+  return metricsPost({type:'vote', cam: SRC.name || 'browser', hw: currentHw, door: door,
+    name: row.name, score: row.score, above: row.score >= G.threshold,
+    pad: row.pad === undefined ? null : row.pad,
+    face_pct: row.box ? Math.round((row.box[3] - row.box[1]) / sh * 1000) / 10 : null,
+    det_ms: Math.round(row.det_ms), srv_ms: row.srv_ms, total_ms: Math.round(row.total),
+    fid: row.fid === undefined ? null : row.fid, threshold: G.threshold});
+}
+/* Debug frame (log 0346): while the switch is on, the frame a vote was cast on is posted to
+   /v1/metrics/frame as JPEG (metrics/frames/GÜN/f<ts>.jpg on the box; ref = the vote row's ts,
+   so the pixel evidence joins the JSONL by timestamp). Identity images stay on the box; a failed
+   POST counts into METRICS.lost and the door loop never waits. */
+function metricsFrame(row, snapSrc, vote){
+  if(!METRICS.on || !vote || !row.emb) return;
+  try {
+    const c = document.createElement('canvas');
+    c.width = snapSrc.videoWidth || snapSrc.width; c.height = snapSrc.videoHeight || snapSrc.height;
+    if(!c.width || !c.height) return;
+    c.getContext('2d').drawImage(snapSrc, 0, 0, c.width, c.height);
+    c.toBlob(b => {
+      if(!b || !BE.ok) return;
+      const fd = new FormData();
+      fd.append('image', b, 'frame.jpg');
+      fd.append('ref', String(vote.ts));
+      fd.append('name', row.name === null ? '' : row.name);
+      fd.append('cam', SRC.name || 'browser');
+      fetch(BE.url.replace(/\/+$/, '') + '/v1/metrics/frame', {method:'POST', body: fd})
+        .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); })
+        .catch(() => { METRICS.lost++; });
+    }, 'image/jpeg', 0.9);
+  } catch(e) { METRICS.lost++; }
+}
+function metricsDecision(decision, door, rows, recMs){
+  /* per visit: the top-k the visit actually saw (best score per name), the margin, the vote
+     split - the identity-confusion pairs live here, not in the single best score */
+  const per = {};
+  rows.forEach(f => { if(f.name && (per[f.name] === undefined || f.score > per[f.name])) per[f.name] = f.score; });
+  const ranked = Object.keys(per).map(n => ({name: n, score: Math.round(per[n] * 1000) / 1000}))
+    .sort((a,b) => b.score - a.score).slice(0, 3);
+  const obj = {type:'decision', cam: SRC.name || 'browser', hw: currentHw,
+    engine: BE.info ? BE.info.engine_id : null, door: door,
+    decision: decision.decision, reason: decision.reason, identity: decision.identity,
+    identified: decision.identified, votes: decision.votes, n: decision.n,
+    threshold: G.threshold, top: ranked,
+    margin: ranked.length > 1 ? Math.round((ranked[0].score - ranked[1].score) * 1000) / 1000 : null,
+    above: rows.filter(f => f.above).length, names_seen: Object.keys(per).length,
+    decisionMs: PERF.decisionMs === null ? null : Math.round(PERF.decisionMs),
+    recMs: (recMs === null || recMs === undefined) ? null : Math.round(recMs),
+    zone: ZONE.on ? {minH: ZONE.minH} : null};
+  obj.ts = Date.now();
+  obj.id = obj.ts;
+  METRICS.last = obj;
+  metricsPost(obj);
+}
+
+/* One analysed frame -> overlay, HUD, measurement tick or vote. Shared by the sequential loop and the
+   pipeline. `snapSrc` is what the result thumbnail is cut from (the frame the result was computed on).
+   Returns true when the visit is over (finishVisit ran), false when the loop should go on. */
+function consumeRow(row, door, snapSrc, sw, sh){
   const elapsed = ((performance.now() - cam.start)/1000).toFixed(1);
-  drawOverlay(row.box ? [{bbox: row.box, label: row.emb ? row.name + ' ' + fmt(row.score) : ''}] : [],
-              v.videoWidth, v.videoHeight);
+  drawOverlay(row.box ? [{bbox: row.box, label: row.emb ? row.name + ' ' + fmt(row.score) : ''}] : [], sw, sh, row.blocked);
   if(!row.emb){
     if(MEAS.on) meaTick(row, performance.now());
-    const what = row.box ? 'yüz var, bu kare tanımaya gelmedi' : 'karede yüz yok';
+    const what = row.box ? 'yüz var, bu kare tanımaya gelmedi'
+      : ((row.blocked && row.blocked.length) ? 'yüz var ama ' + row.blocked.map(f => f.why === 'uzak' ? 'uzak' : 'zone dışı').join(', ') + ' · tanınmaz' : 'karede yüz yok');
     hud('yüz aranıyor', elapsed + ' s · ' + what + ' · kare ' + Math.round(row.total) + ' ms');
-    cam.timer = setTimeout(() => loopCamera(door), STRAT.gapMs);
-    return;
+    return false;
   }
   if(MEAS.on){
     meaTick(row, performance.now());
     hud('ölçüm sürüyor', Math.max(0, Math.ceil((MEAS.stopAt - performance.now())/1000)) + ' sn kaldı · ' +
         MEAS.visits.length + ' ziyaret · kare ' + Math.round(row.total) + ' ms');
-    cam.timer = setTimeout(() => loopCamera(door), STRAT.gapMs);
-    return;
+    return false;
   }
   if(cam.recStart === null) cam.recStart = performance.now() - row.total;
   /* a coasted frame (landmarks carried forward, no detection) may be misaligned: it is shown but does not vote */
   const above = row.det && row.score >= G.threshold;
   cam.frames.push({name: row.name, score: row.score, above: above === true, coasted: !row.det,
-                   thumb: snapshot(v, {bbox: row.box}, v.videoWidth, v.videoHeight)});
+                   pad: row.pad === undefined ? null : row.pad,
+                   thumb: snapshot(snapSrc, {bbox: row.box}, sw, sh)});
+  metricsFrame(row, snapSrc, metricsVote(row, door, sw, sh));
   cam.last = {best: {name: row.name, score: row.score}, face: {bbox: row.box},
               detMs: row.det_ms, recMs: row.align_embed};
   hud('kimlik bakılıyor', 'kare ' + cam.frames.length + '/5 · en iyi ' + row.name + ' ' + fmt(row.score) +
@@ -2063,29 +2656,30 @@ async function loopCamera(door){
       (row.det ? '' : ' · iz (tespit yok, oy yok)'));
 
   const allowed = allowedFor(door);
-  let decision = null;
   if(cam.frames.length >= 3){
-    decision = decideVisit(cam.frames, allowed);
+    const decision = decideVisit(cam.frames, allowed);
     const done = decision.decision === 'allow' || decision.reason !== 'no_majority' || cam.frames.length >= 5;
-    if(done){ finishVisit(decision, door, v.videoWidth, v.videoHeight); return; }
+    if(done){ finishVisit(decision, door, sw, sh); return true; }
   }
   if(cam.frames.length >= 5){
-    finishVisit(decideVisit(cam.frames, allowed), door, v.videoWidth, v.videoHeight);
-    return;
+    finishVisit(decideVisit(cam.frames, allowed), door, sw, sh);
+    return true;
   }
-  cam.timer = setTimeout(() => loopCamera(door), STRAT.gapMs);
+  return false;
 }
 
 function finishVisit(decision, door, sw, sh){
   if(PERF.decisionMs === null) PERF.decisionMs = performance.now() - cam.start;
-  cam.running = false;
+  cam.running = false; pipeStop();
   if(cam.stream){ cam.stream.getTracks().forEach(t => t.stop()); cam.stream = null; }
   const v = $('#video');
   if(v) v.srcObject = null;
   $('#idle').classList.add('hidden');
   $('#stage').classList.add('hidden');
   hud('karar verildi', decision.decision.toUpperCase() + ' · ' + decision.reason);
-  showResult(decision, door, cam.frames, cam.recStart === null ? null : performance.now() - cam.recStart);
+  const recMs = cam.recStart === null ? null : performance.now() - cam.recStart;
+  metricsDecision(decision, door, cam.frames, recMs);
+  showResult(decision, door, cam.frames, recMs);
   cam.frames = [];
 }
 
@@ -2138,6 +2732,7 @@ function showResult(decision, door, frames, recMs){
   if(decision.reason === 'majority') text = 'Tanındı ve bu kapının listesinde: ' + decision.identity + '.';
   else if(decision.reason === 'not_authorized') text = 'Kişi tanındı ama ' + door + ' kapısının listesinde değil. Yetki politikası reddetti, tanıma değil.';
   else if(decision.reason === 'no_majority') text = 'Karelerin çoğunluğu aynı kişide birleşmedi (çoğunluk yok).';
+  else if(decision.reason === 'liveness') text = 'Kişi tanındı ama kareler canlı bir yüz gibi görünmüyor (fotoğraf/ekran şüphesi). Canlılık kapısı reddetti, tanıma değil.';
   else text = 'Hiçbir karede skor eşiği geçmedi: ya kişi kayıtlı değil ya da kareler zayıf.';
   explain.textContent = text;
   box.appendChild(explain);
@@ -2163,6 +2758,37 @@ function showResult(decision, door, frames, recMs){
       thumbs.appendChild(d);
     });
     box.appendChild(thumbs);
+  }
+  /* operator label: the ground truth that turns this decision into a measured one. One click
+     appends a feedback row to the same metrics log (id links it to the decision row). */
+  if(BE.ok){
+    const fb = document.createElement('div');
+    fb.className = 'row';
+    fb.style.marginTop = '10px';
+    const fbNote = document.createElement('span');
+    fbNote.className = 'note';
+    /* capture the id AT RENDER TIME: a later decision must not steal this card's label (log 0350),
+       and a page reloaded after the decision has no live row to bind - the buttons go dark then,
+       a ref-less feedback row is dead weight (seen live 2026-11-30) */
+    const rowRef = METRICS.last ? METRICS.last.id : null;
+    fbNote.textContent = rowRef ? 'bu karar doğru muydu? → kutudaki metrik günlüğüne yazılır'
+                                 : 'karar satırı bu sayfada değil (yenilenmiş?) - etiket şimdi yazılamaz';
+    const mk = (verdict, label) => {
+      const b = document.createElement('button');
+      b.className = 'btn ghost'; b.textContent = label; b.disabled = !rowRef;
+      b.addEventListener('click', () => {
+        metricsPost({type:'feedback', ref: rowRef, verdict: verdict,
+          door: door, identity: decision.identity, reason: decision.reason,
+          decision: decision.decision, threshold: G.threshold, cam: SRC.name || 'browser'});
+        fb.textContent = 'etiket kaydedildi: ' + verdict;
+      });
+      return b;
+    };
+    fb.appendChild(mk('correct', '✓ doğru kimdi'));
+    fb.appendChild(mk('wrong', '✗ yanlış kimdi'));
+    fb.appendChild(mk('stranger', '? kayıtlı değil'));
+    fb.appendChild(fbNote);
+    box.appendChild(fb);
   }
   wrap.appendChild(box);
 
@@ -2194,6 +2820,7 @@ async function gateUploadedFiles(files){
   }
   if(!frames.length){ hud('yüz yok', 'yüklenen karelerde yüz bulunamadı'); return; }
   const decision = decideVisit(frames, allowedFor(door));
+  METRICS.last = null;   /* no live decision row backs feedback on uploaded files */
   $('#stage').classList.add('hidden');
   hud('karar verildi', decision.decision.toUpperCase() + ' · ' + decision.reason);
   showResult(decision, door, frames);
@@ -2207,6 +2834,15 @@ $('#enrollShot').addEventListener('click', () => { enrollGuided(); });
 $('#enrollSkip').addEventListener('click', () => { if(enrollState.session) enrollState.session.skip = true; });
 $('#enrollAbort').addEventListener('click', () => { if(enrollState.session) enrollState.session.cancel = true; });
 $('#enrollName').addEventListener('keydown', (e) => { if(e.key === 'Enter') enrollGuided(); });
+(function(){
+  const mOn = $('#metricsOn');
+  if(!mOn) return;
+  mOn.checked = METRICS.on;
+  mOn.addEventListener('change', () => {
+    METRICS.on = mOn.checked;
+    try { localStorage.setItem('yuzc.metrics', METRICS.on ? '1' : '0'); } catch(e){}
+  });
+})();
 $('#randomRoles').addEventListener('click', () => {
   randomRoles(G.ids);
   renderTables();
@@ -2244,18 +2880,139 @@ $('#frameUpload').addEventListener('change', (ev) => {
   if(files.length) gateUploadedFiles(files);
 });
 
+/* ---------- zone editor: drawn on a snapshot INSIDE the policy tab (log 0340) ----------
+   The camera view never shows the zone: the polygon is drawn on the zonePrev canvas, which holds
+   one frame fetched from the backend camera. The zone is saved to the service (GET/POST /v1/zone),
+   so every client sees the same one; localStorage stays only as the offline cache. */
+function zoneStatusText(){
+  if(!ZONE.pts) return 'zone yok · tüm karedeki yüzler tanınmaya girer';
+  if(ZONE.pts.length < 3) return 'geçersiz poligon (' + ZONE.pts.length + ' köşe) · filtre etkisiz';
+  return ZONE.pts.length + ' köşe · filtre ' + (zoneActive() ? 'açık' : 'kapalı') + ' · yakınlık ≥ %' + ZONE.minH;
+}
+function syncZoneUi(){
+  const on = $('#zoneOn'); if(on) on.checked = ZONE.on;
+  const mh = $('#zoneMinH'); if(mh) mh.value = ZONE.minH;
+  const dr = $('#zoneDraw'); if(dr) dr.textContent = ZONE.editing ? 'Kapat' : 'Zone çiz';
+  const st = $('#zoneStat'); if(st) st.textContent = zoneStatusText();
+}
+function zoneMsg(t){ const m = $('#zoneMsg'); if(m) m.textContent = t || ''; }
+const zonePrev = {bmp: null};
+async function zoneFetchFrame(){
+  /* the snapshot the polygon is drawn on: one fresh JPEG from the backend camera */
+  const sel = $('#hwSource');
+  const src = SRC.name || (sel ? (sel.value || '') : '');
+  if(!src) throw new Error('arka uç kamerası yok');
+  const r = await fetch(BE.url.replace(/\/+$/, '') + '/v1/sources/' + encodeURIComponent(src) + '/frame', {cache:'no-store'});
+  if(!r.ok) throw new Error('HTTP ' + r.status);
+  const blob = await r.blob();
+  if(zonePrev.bmp) try { zonePrev.bmp.close(); } catch(e){}
+  zonePrev.bmp = await createImageBitmap(blob);
+  return zonePrev.bmp;
+}
+function drawZonePrev(){
+  const c = $('#zonePrev'); if(!c) return;
+  const ctx = c.getContext('2d');
+  const bmp = zonePrev.bmp;
+  if(!bmp){
+    c.width = 480; c.height = 270;
+    ctx.clearRect(0, 0, c.width, c.height);
+    ctx.fillStyle = 'rgba(248,244,236,.9)';
+    ctx.font = '13px monospace';
+    ctx.fillText('kare yok · "Zone çiz" taze bir kare çeker', 12, c.height/2);
+    return;
+  }
+  if(c.width !== bmp.width){ c.width = bmp.width; c.height = bmp.height; }
+  ctx.drawImage(bmp, 0, 0);
+  const pts = ZONE.editing ? ZONE.draft : ZONE.pts;
+  if(!pts || !pts.length) return;
+  const sw = c.width, sh = c.height;
+  ctx.save();
+  if(pts.length >= 2){
+    ctx.strokeStyle = '#2E5FA3';
+    ctx.fillStyle = 'rgba(46,95,163,.16)';
+    ctx.setLineDash([Math.max(6, sw/60), Math.max(4, sw/90)]);
+    ctx.lineWidth = Math.max(2, sw/420);
+    ctx.beginPath();
+    pts.forEach((p, idx) => { const x = p[0]*sw, y = p[1]*sh; idx ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+    if(pts.length >= 3) ctx.closePath();
+    if(pts.length >= 3 && !ZONE.editing) ctx.fill();
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  const r = Math.max(2, sw/240);
+  ctx.fillStyle = '#2E5FA3';
+  pts.forEach(p => ctx.fillRect(p[0]*sw - r, p[1]*sh - r, r*2, r*2));   /* the first point shows immediately */
+  ctx.restore();
+}
+async function zoneStartEdit(){
+  if(!BE.ok){ zoneMsg('zone çizmek için arka uç bağlı olmalı'); return; }
+  zoneMsg('kare çekiliyor…');
+  try { await zoneFetchFrame(); } catch(e){ zoneMsg('kare alınamadı: ' + String(e.message || e)); return; }
+  ZONE.editing = true; ZONE.draft = [];
+  zoneMsg('kareye tıkla · ilk noktaya tıklayınca poligon kapanır · Esc: vazgeç');
+  syncZoneUi();
+  drawZonePrev();
+}
+function zoneFinishEdit(){
+  ZONE.editing = false;
+  const n = ZONE.draft.length;
+  const saved = n >= 3 && polyArea(ZONE.draft) >= 0.001;
+  if(saved){
+    if(!ZONE.pts) ZONE.on = true;   /* first save switches the filter on; an explicit "off" survives a redraw (0339) */
+    ZONE.pts = ZONE.draft.slice(); zoneSave();
+  }
+  ZONE.draft = [];
+  syncZoneUi();
+  zoneMsg(saved ? 'poligon kaydedildi · sunucuda (tüm clientlarda aynı) · filtre ' + (zoneActive() ? 'açık' : 'kapalı')
+    : n >= 3 ? 'poligon çok küçük · köşeleri iyice aç'
+    : ZONE.pts ? 'çizim tamamlanmadı · eski zone yürürlükte'
+    : 'poligon kapatılamadı · en az 3 nokta gerek');
+  drawZonePrev();
+}
+function zoneCancelEdit(){
+  ZONE.editing = false; ZONE.draft = [];
+  syncZoneUi();
+  zoneMsg('çizim vazgeçildi');
+  drawZonePrev();
+}
+$('#zoneDraw').addEventListener('click', () => { if(ZONE.editing) zoneFinishEdit(); else zoneStartEdit(); });
+$('#zoneClear').addEventListener('click', () => {
+  ZONE.pts = null; ZONE.on = false; zoneSave(); syncZoneUi(); zoneMsg('zone silindi · sunucuda da'); drawZonePrev();
+});
+$('#zoneOn').addEventListener('change', (ev) => { ZONE.on = ev.target.checked; zoneSave(); syncZoneUi(); });
+$('#zoneMinH').addEventListener('change', (ev) => {
+  const v = Math.min(80, Math.max(1, parseInt(ev.target.value, 10) || 12));
+  ZONE.minH = v; ev.target.value = v; zoneSave(); syncZoneUi();
+});
+$('#zonePrev').addEventListener('click', (ev) => {
+  if(!ZONE.editing || !zonePrev.bmp) return;
+  const c = $('#zonePrev'), r = c.getBoundingClientRect();
+  /* the canvas keeps its own aspect (width:100% / height:auto): the click maps with one uniform scale */
+  const x = (ev.clientX - r.left) / r.width, y = (ev.clientY - r.top) / r.height;
+  if(x < 0 || x > 1 || y < 0 || y > 1) return;
+  const pts = ZONE.draft;
+  if(pts.length >= 3 && Math.hypot(x - pts[0][0], y - pts[0][1]) < 0.015){ zoneFinishEdit(); return; }
+  pts.push([x, y]);
+  drawZonePrev();
+});
+window.addEventListener('keydown', (ev) => { if(ev.key === 'Escape' && ZONE.editing) zoneCancelEdit(); });
+syncZoneUi();
+drawZonePrev();
+
 /* ---------- capture strategy controls ---------- */
 function describeStrat(){
-  const d = STRAT.detEvery === 1 ? 'her kare' : 'her ' + STRAT.detEvery + ' karede';
+  /* backend mode detects every frame whatever the browser cadence says (see trackFrame) */
+  const detN = currentHw === 'backend' ? 1 : STRAT.detEvery;
+  const d = detN === 1 ? 'her kare' : 'her ' + detN + ' karede';
   const e = STRAT.embEvery === 1 ? 'her kare' : 'her ' + STRAT.embEvery + ' karede';
-  return 'tespit ' + d + ' · tanıma ' + e + ' · iz en fazla ' + STRAT.coast + ' kare';
+  return 'tespit ' + d + ' · tanıma ' + e + (detN === 1 ? '' : ' · iz en fazla ' + STRAT.coast + ' kare');
 }
 window.__strat = () => ({detEvery: STRAT.detEvery, embEvery: STRAT.embEvery, desc: describeStrat()});
 window.__setStrat = (k, m) => {
   STRAT.detEvery = Math.max(1, Math.round(k || 1));
   STRAT.embEvery = Math.max(1, Math.round(m || 1));
   resetTrack();
-  PERF.rows = [];
+  PERF.rows = []; PERF.count = 0; PERF.dropped = 0;
   PERF.decisionMs = null;
   const el = $('#stratStat');
   if(el) el.textContent = 'strateji: ' + describeStrat() + ' · ölçüm sıfırlandı';
@@ -2324,10 +3081,15 @@ function meaFinish(){
   const agree = MEAS.visits.filter(v => v.meanDecision && v.decisionMs !== null);
   const same = agree.filter(v => (v.meanDecision.above ? 'allow' : 'deny') === String(v.decision).split('/')[0]).length;
   const lines = [];
-  lines.push('ölçüm: ' + MEAS.seconds + ' sn · ' + s.n + ' kare · tespit %' + (s.detRate === null ? '-' : Math.round(s.detRate*100)) +
-             ' · strateji: ' + describeStrat());
-  lines.push('aşama p50/p95 ms: tespit ' + (s.det ? s.det.p50 : '-') + '/' + (s.det ? s.det.p95 : '-') +
-             ' · tanıma ' + (s.emb ? s.emb.p50 : '-') + '/' + (s.emb ? s.emb.p95 : '-') +
+  lines.push('ölçüm: ' + MEAS.seconds + ' sn · ' + PERF.count + ' kare (' + (PERF.count / Math.max(1, MEAS.seconds)).toFixed(1) + ' kare/sn; p50/p95 son ' + s.n + ' kareden) · tespit %' + (s.detRate === null ? '-' : Math.round(s.detRate*100)) +
+             ' · strateji: ' + describeStrat() + (PIPE.active || PERF.dropped ? ' · atılan çift ' + PERF.dropped : ''));
+  /* backend: one /v1/analyze call covers both stages, so they are reported as one number, with the
+     server's own ms (row.srv_ms) beside it - the gap is upload + round trip */
+  lines.push('aşama p50/p95 ms: ' + (currentHw === 'backend' && STRAT.embEvery <= 1
+             ? 'tespit+tanıma ' + (s.det ? s.det.p50 : '-') + '/' + (s.det ? s.det.p95 : '-') +
+               (s.srv ? ' (sunucu ' + s.srv.p50 + ')' : '')
+             : 'tespit ' + (s.det ? s.det.p50 : '-') + '/' + (s.det ? s.det.p95 : '-') +
+               ' · tanıma ' + (s.emb ? s.emb.p50 : '-') + '/' + (s.emb ? s.emb.p95 : '-')) +
              ' · kare ' + (s.total ? s.total.p50 : '-') + '/' + (s.total ? s.total.p95 : '-'));
   lines.push('ziyaret: ' + MEAS.visits.length + ' · 3 oya ulaşan: ' + ms.length +
              (ms.length ? ' · karar süresi medyan ' + ms[Math.floor(ms.length/2)] + ' ms · en uzun ' + ms[ms.length-1] + ' ms' : ''));
@@ -2364,6 +3126,7 @@ $('#measureCam').addEventListener('click', async () => {
    camera, but the motion is known and repeatable, so coasts can be compared. */
 window.__stratTest = async (imageUrl, opts) => {
   opts = opts || {};
+  const zoneWas = ZONE.on; ZONE.on = false;   /* a saved door zone would filter the synthetic faces and poison every metric (review 0339/2) */
   await loadModels();
   const blob = await (await fetch(imageUrl)).blob();
   const bmp = await createImageBitmap(blob);
@@ -2414,6 +3177,7 @@ window.__stratTest = async (imageUrl, opts) => {
     });
   }
   window.__setStrat(3, 1);
+  ZONE.on = zoneWas;
   return {threshold: thr, facePx: Math.round(ref.faces[0].bbox[2] - ref.faces[0].bbox[0]), results: out};
 };
 
@@ -2441,7 +3205,7 @@ async function switchEngine(name){
   try { localStorage.setItem('yuzc.engine', name); } catch(e){}
   resetInMemory();
   det = rec = null; loadedSet = null;
-  await loadState();
+  if(BE.ok) await gallerySyncServer();      /* central-only: pull the new pair's gallery (log 0349) */
   renderHwStep();
   if(G.ready) renderPolicy();
   try { await loadModels(); } catch(e){ setModelStatus('model hatası: ' + String(e.message || e)); }
@@ -2491,7 +3255,6 @@ function renderHwStep(){
     hs.addEventListener('change', () => {
       SRC.name = hs.value; SRC_SAVED = SRC.name || 'browser';
       try { localStorage.setItem('yuzc.source', SRC_SAVED); } catch(e){}
-      enrollClose();
       if(typeof stopCamera === 'function' && cam.running) stopCamera();
       fillSources(SRCLIST, SRCERR);
     });
@@ -2527,9 +3290,7 @@ async function boot(){
   updatePickModeHint();
   /* touch device: start on the rear camera, the operator can switch to the front one */
   if($('#camFacing') && window.matchMedia('(pointer: coarse)').matches) $('#camFacing').value = 'environment';
-  const restored = await loadState();
-  if(restored && G.ready){ renderPolicy(); }
-  renderHwStep();
+  renderHwStep();       /* the gallery arrives from the box via probeBackend's sync (log 0349) */
   /* served by yuz-uniface-api itself (same origin): use it, no WASM models on that box */
   let served = false;
   if(/^https?:$/.test(location.protocol)){

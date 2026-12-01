@@ -29,6 +29,8 @@ import sys
 
 # pin of the input; the outputs are re-inferred from it
 STATIC_SHAPES = {"retinaface_mnet_v2": (1, 3, 640, 640), "arcface_mnet": (1, 3, 112, 112)}
+# optional third model: the same RetinaFace pinned to a 16:9 canvas (384 = 12*32), for wide frames
+WIDE_KEY, WIDE_SHAPE, WIDE_VARIANT = "retinaface_mnet_v2", (1, 3, 384, 640), "640x384"
 
 
 def sha256(path: str) -> str:
@@ -87,8 +89,12 @@ def facts(path: str) -> dict:
     }
 
 
-def export(out_dir: str) -> dict:
-    """Write both static models and return the max |difference| against the originals."""
+def export(out_dir: str, wide: bool = False) -> dict:
+    """Write both static models and return the max |difference| against the originals.
+
+    `wide` adds `retinaface_mnet_v2_640x384.static.onnx`: the same weights and the same three
+    outputs at 10080 priors, so `RetinaFace(size=(640,384))` decodes it unchanged.
+    """
     import numpy as np
     import onnxruntime as ort
     from uniface.constants import ArcFaceWeights, RetinaFaceWeights
@@ -96,12 +102,15 @@ def export(out_dir: str) -> dict:
 
     os.makedirs(out_dir, exist_ok=True)
     rng = np.random.default_rng(0)
+    jobs = [("retinaface_mnet_v2", RetinaFaceWeights.MNET_V2, STATIC_SHAPES["retinaface_mnet_v2"], None),
+            ("arcface_mnet", ArcFaceWeights.MNET, STATIC_SHAPES["arcface_mnet"], None)]
+    if wide:
+        jobs.append((WIDE_KEY, RetinaFaceWeights.MNET_V2, WIDE_SHAPE, WIDE_VARIANT))
     result = {}
-    for key, weights in (("retinaface_mnet_v2", RetinaFaceWeights.MNET_V2),
-                         ("arcface_mnet", ArcFaceWeights.MNET)):
+    for key, weights, shape, variant in jobs:
         src = verify_model_weights(weights)
-        dst = os.path.join(out_dir, key + ".static.onnx")
-        shape = STATIC_SHAPES[key]
+        name = key + ("_" + variant if variant else "")
+        dst = os.path.join(out_dir, name + ".static.onnx")
         make_static(src, dst, shape)
         # the same input through both graphs: pinning must not change a single value
         a = ort.InferenceSession(src, providers=["CPUExecutionProvider"])
@@ -110,17 +119,19 @@ def export(out_dir: str) -> dict:
         ra = a.run(None, {a.get_inputs()[0].name: x})
         rb = b.run(None, {b.get_inputs()[0].name: x})
         diff = max(float(np.abs(p - q).max()) for p, q in zip(ra, rb))
-        result[key] = {"file": dst, "source": src, "max_abs_diff": diff,
-                       "sha256": sha256(dst), "facts": facts(dst)}
+        result[name] = {"file": dst, "source": src, "max_abs_diff": diff,
+                        "sha256": sha256(dst), "facts": facts(dst)}
     return result
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description="Export the static ONNX pair this service loads")
     ap.add_argument("--out", default="models", help="output directory (default: ./models)")
+    ap.add_argument("--wide", action="store_true",
+                    help="also write retinaface_mnet_v2_640x384.static.onnx (16:9 detector, optional)")
     args = ap.parse_args(argv)
 
-    result = export(args.out)
+    result = export(args.out, wide=args.wide)
     bad = 0
     for key, info in result.items():
         f = info["facts"]
