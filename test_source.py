@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 # the env is read at import time by some helpers; keep a clean slate for the default checks
-for k in ("YUZ_DECODER", "YUZ_DS_SIZE"):
+for k in ("YUZ_DECODER", "YUZ_DS_SIZE", "FRA_DECODER", "FRA_DS_SIZE"):
     os.environ.pop(k, None)
 import source
 

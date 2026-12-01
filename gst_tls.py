@@ -7,7 +7,7 @@ anything else that claims static TLS) is imported first, loading those plugins f
 
 and the pipeline silently comes up without a decoder. Loading libGLdispatch with RTLD_GLOBAL
 *before* those imports reserves its TLS slot up front. Only the gst path does this: with
-YUZ_DECODER unset nothing here runs and the opencv path is byte-for-byte the old behaviour.
+FRA_DECODER unset nothing here runs and the opencv path is byte-for-byte the old behaviour.
 
 Call `preload()` at the very top of a process, before `import cv2` / `import numpy`.
 """
@@ -22,11 +22,19 @@ _WARNED = False
 
 
 def wanted():
-    return os.environ.get("YUZ_DECODER", "").strip().lower() == "gst"
+    # config.json + FRA_DECODER + legacy YUZ_DECODER, in that precedence order. Read here
+    # rather than through source.py: this module runs before cv2/numpy claim TLS space, so
+    # it must not import anything heavy.
+    try:
+        import config as cfgmod
+        raw = cfgmod.cfg("FRA_DECODER", "decoder", "")
+    except Exception:
+        raw = os.environ.get("FRA_DECODER") or os.environ.get("YUZ_DECODER") or ""
+    return str(raw).strip().lower() == "gst"
 
 
 def preload():
-    """Load libGLdispatch RTLD_GLOBAL when YUZ_DECODER=gst. Idempotent, never raises.
+    """Load libGLdispatch RTLD_GLOBAL when FRA_DECODER=gst. Idempotent, never raises.
 
     Returns True if the library is mapped (now or already), False if there was nothing to
     load on this machine (a PC build has no such file; that is not an error).

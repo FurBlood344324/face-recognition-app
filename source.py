@@ -4,7 +4,8 @@ A browser cannot play RTSP, so the service decodes the stream in a background th
 keeps only the newest frame. The page asks for that frame as a JPEG. Latest-frame-wins is
 deliberate: a door gate wants "what is in front of the camera now", never a backlog.
 
-Two decoders, picked with YUZ_DECODER (default `opencv`, so nothing changes unless set):
+Two decoders, picked with FRA_DECODER / config.json service.decoder (default `opencv`,
+so nothing changes unless set):
 
     opencv  cv2.VideoCapture(url, CAP_FFMPEG)          CPU decode (the original path)
     gst     cv2.VideoCapture(pipeline, CAP_GSTREAMER)  NVDEC decode + VIC scale on the Jetson:
@@ -33,7 +34,7 @@ from urllib.parse import quote
 
 import gst_tls
 
-gst_tls.preload()       # YUZ_DECODER=gst: libGLdispatch must land before cv2/numpy take TLS space
+gst_tls.preload()       # FRA_DECODER=gst: libGLdispatch must land before cv2/numpy take TLS space
 
 import cv2
 
