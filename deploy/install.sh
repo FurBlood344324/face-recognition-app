@@ -159,11 +159,37 @@ if [ ! -x "$PREFIX/.venv/bin/python" ]; then
   say "creating the venv (system site packages: OpenCV/numpy/TensorRT come from JetPack)"
   runuser -u "$SERVICE_USER" -- python3 -m venv --system-site-packages "$PREFIX/.venv"
 fi
-runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q --upgrade pip
+# Wheels can travel inside the package (built with --with-wheels), which makes this step work
+# with no network at all. They target aarch64 + cp38 (what JetPack 5 ships); on any other
+# interpreter they are skipped and pip goes to the index.
+WHEELS=""
+if [ -d "$SRC/wheels" ] && ls "$SRC/wheels"/*.whl >/dev/null 2>&1; then
+  if [ "$(uname -m)" = aarch64 ] && python3 -c 'import sys; sys.exit(0 if sys.version_info[:2]==(3,8) else 1)'; then
+    WHEELS="$SRC/wheels"
+    say "installing from the bundled wheels (no network needed)"
+  else
+    warn "bundled wheels are aarch64/cp38 and this is $(uname -m)/$(python3 -c 'import platform;print("py"+platform.python_version()[:3].replace(".",""))') -- using the package index instead"
+  fi
+fi
+PIP_ARGS="-q --no-index --find-links $WHEELS"
+[ -n "$WHEELS" ] || PIP_ARGS="-q"
+# JetPack's venv ships pip 20, which cannot read the manylinux_2_28 tag on the onnxruntime
+# wheel ("no matching distribution"). Upgrade pip from the bundle first, then install.
+if [ -n "$WHEELS" ]; then
+  runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install $PIP_ARGS \
+    --upgrade pip >/dev/null 2>&1 || warn "pip could not be upgraded from the bundle"
+else
+  runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q --upgrade pip \
+    >/dev/null 2>&1 || true
+fi
 # pip warns about the system's own sse-starlette/starlette pin; the imports below are the
 # real check, so the resolver notice is not worth showing to an operator
-runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
-  -r "$PREFIX/requirements-jetson.txt" >/dev/null 2>&1 || true
+if ! runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install $PIP_ARGS \
+     -r "$PREFIX/requirements-jetson.txt" >/dev/null 2>&1; then
+  warn "pip could not install from ${WHEELS:-the index}; falling back to the index"
+  runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
+    -r "$PREFIX/requirements-jetson.txt" >/dev/null 2>&1 || true
+fi
 SITE_OK="$(runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -c \
   'import cv2,numpy,onnxruntime,fastapi;print("cv2",cv2.__version__,"fastapi",fastapi.__version__)' 2>&1 | tail -1)"
 say "$SITE_OK"

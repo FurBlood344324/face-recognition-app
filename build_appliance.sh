@@ -26,7 +26,15 @@ VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)"
 ARCH="${ARCH:-$(uname -m)}"
 OUT_DIR="${OUT_DIR:-./out}"
 WITH_ENGINES=0
-[ "${1:-}" = "--with-engines" ] && WITH_ENGINES=1
+WITH_WHEELS=0
+for arg in "$@"; do
+  case "$arg" in
+    --with-engines) WITH_ENGINES=1 ;;
+    --with-wheels)  WITH_WHEELS=1 ;;   # bundle the aarch64 cp38 wheels: pip then needs no network
+    --offline)      WITH_WHEELS=1 ;;
+    *) echo "unknown option: $arg" >&2; exit 2 ;;
+  esac
+done
 
 MODELS_DIR="${FRA_MODELS:-${YUZ_MODELS:-./models}}"
 for m in retinaface_mnet_v2.static.onnx arcface_mnet.static.onnx; do
@@ -57,6 +65,29 @@ cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh \
    deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
 cp config.example.json "$PKG/deploy/config.example.json"
 cp LICENSE README.md requirements-jetson.txt "$PKG/"
+
+# Optional: carry the Python wheels so the install needs no network at all. They are built for
+# aarch64 + cp38 because that is what JetPack 5 ships; on any other target they are ignored and
+# pip goes to the index instead (see install.sh).
+if [ "$WITH_WHEELS" = 1 ]; then
+  mkdir -p "$PKG/wheels"
+  # pip itself travels too (a JetPack venv ships pip 20, which cannot read the manylinux_2_28
+  # tag on the onnxruntime wheel), and exceptiongroup is a py<3.11 conditional that pip
+  # download does not resolve for a foreign interpreter unless it is named explicitly.
+  echo "downloading aarch64 / cp38 wheels for requirements-jetson.txt (+ pip, exceptiongroup)"
+  if python3 -m pip download -q --only-binary=:all: \
+      --platform manylinux2014_aarch64 --platform manylinux_2_27_aarch64 \
+      --platform manylinux_2_28_aarch64 \
+      --python-version 38 --implementation cp --abi cp38 \
+      -r requirements-jetson.txt \
+      "pip" "exceptiongroup" -d "$PKG/wheels"; then
+    echo "wheels: $(ls "$PKG/wheels"/*.whl | wc -l) files, $(du -sh "$PKG/wheels" | cut -f1)"
+  else
+    echo "wheel download FAILED (no network?) -- the package will need pip at install time" >&2
+    rmdir "$PKG/wheels" 2>/dev/null || true
+  fi
+fi
+
 printf '%s\n' "$VERSION" > "$PKG/VERSION"
 
 cat > "$PKG/.install-meta" <<META
@@ -64,6 +95,7 @@ APP=$APP
 VERSION=$VERSION
 ARCH=$ARCH
 ENGINES_BUNDLED=$WITH_ENGINES
+WHEELS=$WITH_WHEELS
 META
 
 # ---------------------------------------------------------------- makeself
