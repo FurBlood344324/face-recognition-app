@@ -28,6 +28,22 @@ import os
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+
+
+def data_home():
+    """Where this box's own data may live.
+
+    A release layout puts the code in `<prefix>/releases/<version>/` and the data in `<prefix>/`.
+    That matters for `{home}` in a path knob: expanding it to the release directory would drop
+    gallery.json or metrics inside a tree that the next upgrade prunes -- silent data loss on an
+    upgrade. So `{home}` means "the box's tree": the release's parent when the code sits in
+    `releases/`, and the code directory itself in a plain checkout.
+    """
+    if HERE.parent.name == "releases":
+        return HERE.parent.parent
+    return HERE
+
+
 _CONFIG_CACHE = None
 _CONFIG_PATH = None
 
@@ -63,7 +79,13 @@ def config_path():
     if _CONFIG_PATH is not None:
         return _CONFIG_PATH or None
     raw = os.environ.get("FRA_CONFIG") or os.environ.get("YUZ_CONFIG")
-    path = Path(raw) if raw else HERE / "config.json"
+    if raw:
+        path = Path(raw)
+    else:
+        # a config next to the code wins; otherwise the box's tree (a checkout has both in one place)
+        path = HERE / "config.json"
+        if not path.is_file() and data_home() != HERE:
+            path = data_home() / "config.json"
     _CONFIG_PATH = str(path) if path.is_file() else ""
     return _CONFIG_PATH or None
 
@@ -138,9 +160,9 @@ def as_path(name, leaf=None, default=None):
     value = cfg(name, leaf, default)
     if value is None:
         return None
-    text = str(value).replace("{home}", str(HERE))
+    text = str(value).replace("{home}", str(data_home()))
     path = Path(text)
-    return path if path.is_absolute() else (HERE / path)
+    return path if path.is_absolute() else (data_home() / path)
 
 
 def describe():

@@ -11,7 +11,7 @@ StartLimitBurst=3
 Type=simple
 User=@USER@
 Group=@USER@
-WorkingDirectory=@PREFIX@
+WorkingDirectory=@PREFIX@/current
 
 # --- runtime profile -------------------------------------------------------
 # config.json is the source of truth; these two only make sure the FIRST boot of

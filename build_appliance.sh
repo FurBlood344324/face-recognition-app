@@ -65,7 +65,7 @@ if [ "$WITH_ENGINES" = 1 ]; then
   install -d -m 0755 "$PKG/pad"
   cp -a pad/*.engine "$PKG/pad/" 2>/dev/null || true
 fi
-cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh \
+cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh deploy/rollback.sh \
    deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
 cp config.example.json "$PKG/deploy/config.example.json"
 cp LICENSE README.md requirements-jetson.txt "$PKG/"

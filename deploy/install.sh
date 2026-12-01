@@ -107,24 +107,81 @@ fi
 # ---------------------------------------------------------------- 3. program files
 step "files"
 install -d -m 0755 "$PREFIX"
-# the code: replaced on every install; user data never lives in here
+
+# Releases live side by side and a symlink says which one runs:
+#   $PREFIX/releases/<version>/   one complete copy of the code
+#   $PREFIX/current -> releases/<version>
+# This is what makes a rollback possible: the tree it replaced is still on disk, so going back
+# is one symlink swap and a restart -- no reinstall, no rebuild, and no identity data touched.
+# The unit's WorkingDirectory is $PREFIX/current, so the swap is atomic from its point of view.
+RELEASES="$PREFIX/releases"
+install -d -m 0755 "$RELEASES"
+NEW="$RELEASES/$VERSION"
+rm -rf "$NEW"
+install -d -m 0755 "$NEW"
+# the code only: user data lives next to releases/, never inside one
 if command -v rsync >/dev/null; then
-  rsync -a --delete --exclude metrics --exclude engines --exclude '*.engine' \
+  rsync -a --exclude metrics --exclude engines --exclude '*.engine' \
         --exclude sources.json --exclude gallery.json --exclude zone.json \
-        "$SRC/app/" "$PREFIX/"
+        "$SRC/app/" "$NEW/"
 else
-  # no rsync: copy the tree with tar, keeping user data out by listing what goes in
   ( cd "$SRC/app" && tar -cf - \
       --exclude=metrics --exclude=engines --exclude='*.engine' \
       --exclude=sources.json --exclude=gallery.json --exclude=zone.json . ) \
-    | ( cd "$PREFIX" && tar -xf - )
+    | ( cd "$NEW" && tar -xf - )
 fi
+# Whatever is per box is shared by every release through a symlink: the venv (built against
+# this box's Python and JetPack packages), models (identical between releases, and large),
+# engines and pad (bound to this board), and metrics (the running log).
+SHARED=".venv models engines pad metrics"
+for leaf in $SHARED; do
+  if [ ! -e "$NEW/$leaf" ]; then ln -sfn "../../$leaf" "$NEW/$leaf"; fi
+done
 install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
 if [ -d "$SRC/models" ]; then cp -a "$SRC/models/." "$PREFIX/models/"; fi
+
+# cut over. The tree being replaced is remembered as `previous`, so rollback never guesses.
+if [ -L "$PREFIX/current" ]; then
+  OLD_TARGET="$(readlink "$PREFIX/current")"
+  if [ -n "$OLD_TARGET" ] && [ "$OLD_TARGET" != "releases/$VERSION" ]; then
+    ln -sfn "$OLD_TARGET" "$PREFIX/previous"
+    say "previous release: $OLD_TARGET"
+  fi
+fi
+ln -sfn "releases/$VERSION" "$PREFIX/current"
+
+# one-time migration from the flat layout (code directly in $PREFIX): drop the old code copies.
+# A name that the release also carries, and that is not shared per box, can only be the old copy.
+STALE=""
+for entry in "$PREFIX"/*; do
+  [ -e "$entry" ] || continue
+  name="$(basename "$entry")"
+  case "$name" in
+    releases|current|previous|models|engines|pad|metrics|.venv|VERSION|config.json) continue ;;
+    gallery.json|sources.json|zone.json) continue ;;
+  esac
+  # only remove when the new release has its own copy of that name
+  if [ -e "$NEW/$name" ]; then
+    rm -rf "$entry"
+    STALE="$STALE $name"
+  fi
+done
+[ -n "$STALE" ] && say "removed the old flat-layout code:$(printf '%s' "$STALE" | cut -c1-90)"
+# prune: the running release and the one it replaced stay, everything older goes
+for dir in "$RELEASES"/*; do
+  [ -d "$dir" ] || continue
+  [ "$(basename "$dir")" = "$VERSION" ] && continue
+  [ "$(readlink -f "$dir")" = "$(readlink -f "$PREFIX/previous" 2>/dev/null)" ] && continue
+  rm -rf "$dir"
+done
+
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX"
-# which release is on this box: without it, a fleet has no way to answer "what is running here"
+# which release is on this box: without it a box cannot answer "what is running here"
 printf '%s\n' "$VERSION" > "$PREFIX/VERSION"
-say "code + models in place (release $VERSION)"
+say "code in releases/$VERSION, current -> releases/$VERSION"
+if [ -L "$PREFIX/previous" ]; then
+  say "rollback would return to $(readlink "$PREFIX/previous")"
+fi
 
 # ---------------------------------------------------------------- 4. config
 step "config"
@@ -201,10 +258,10 @@ fi
 # pip warns about the system's own sse-starlette/starlette pin; the imports below are the
 # real check, so the resolver notice is not worth showing to an operator
 if ! runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install $PIP_ARGS \
-     -r "$PREFIX/requirements-jetson.txt" >/dev/null 2>&1; then
+     -r "$PREFIX/current/requirements-jetson.txt" >/dev/null 2>&1; then
   warn "pip could not install from ${WHEELS:-the index}; falling back to the index"
   runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -m pip install -q \
-    -r "$PREFIX/requirements-jetson.txt" >/dev/null 2>&1 || true
+    -r "$PREFIX/current/requirements-jetson.txt" >/dev/null 2>&1 || true
 fi
 SITE_OK="$(runuser -u "$SERVICE_USER" -- "$PREFIX/.venv/bin/python" -c \
   'import cv2,numpy,onnxruntime,fastapi;print("cv2",cv2.__version__,"fastapi",fastapi.__version__)' 2>&1 | tail -1)"
@@ -256,7 +313,7 @@ if [ "$ON_JETSON" = 1 ]; then
   else
     say "no engines yet: building them now, this takes about 15 minutes on an NX and is not skippable"
     say "(they are bound to THIS board and THIS TensorRT version -- they are never copied between boxes)"
-    if runuser -u "$SERVICE_USER" -- "$PREFIX/build_engines.sh"; then
+    if runuser -u "$SERVICE_USER" -- "$PREFIX/current/build_engines.sh"; then
       chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX/engines" "$PREFIX/pad"
       say "engines: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
       ls "$PREFIX"/pad/*.engine >/dev/null 2>&1 && \
@@ -324,5 +381,5 @@ if [ "$ON_JETSON" = 0 ]; then
   say "the client page is served by this service on port $PORT; no Jetson, so inference runs on the CPU"
 fi
 say "status  systemctl status $APP"
-say "logs    journalctl -u $APP -f"
-say "remove  sudo $PREFIX/deploy/uninstall.sh"
+say "rollback sudo $PREFIX/current/deploy/rollback.sh"
+say "remove  sudo $PREFIX/current/deploy/uninstall.sh"

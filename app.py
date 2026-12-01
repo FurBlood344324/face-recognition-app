@@ -75,7 +75,7 @@ async def lifespan(app: FastAPI):
     if kind == "tensorrt":
         from facecore.trt import TrtRunner
         prec = cfgmod.cfg("FRA_PRECISION", "precision", "fp16")
-        eng_dir = cfgmod.as_path("FRA_ENGINES", "engines", str(HERE / "engines"))
+        eng_dir = cfgmod.as_path("FRA_ENGINES", "engines", str(cfgmod.data_home() / "engines"))
         det = TrtRunner(str(eng_dir / ("retinaface_mnet_v2.%s.engine" % prec)))
         rec = TrtRunner(str(eng_dir / ("arcface_mnet.%s.engine" % prec)))
         # optional: built by build_engines.sh WIDE=1; absent means the square detector serves every frame
@@ -97,7 +97,7 @@ async def lifespan(app: FastAPI):
     # liveness scorer (log 0353): a disabled switch or a missing engine means analyze omits `pad`
     pad_env = cfgmod.cfg("FRA_PAD", "pad", "")  # "0"=off, "1"/""=default engine, else a path
     if cfgmod.cfg("FRA_PAD_ENABLED", "pad_enabled", True, cast=bool) and pad_env != "0":
-        pad_path = Path(pad_env) if pad_env not in ("", "1") else (HERE / "pad" / "antispoof_mn3.fp16.engine")
+        pad_path = Path(pad_env) if pad_env not in ("", "1") else (cfgmod.data_home() / "pad" / "antispoof_mn3.fp16.engine")
         if pad_path.is_file():
             try:
                 from pad import PadRunner
@@ -365,7 +365,7 @@ async def source_video(name: str, request: Request, q: int = 80, w: int = 0, fps
 # The zone (polygon, filter switch, closeness threshold) is door policy, not identity: it must be
 # the same on every client and survive a browser reset, so it lives here in one JSON file.
 # The service stays stateless otherwise - no faces, no vectors, no gallery (log 0340).
-ZONE_FILE = cfgmod.as_path("FRA_ZONE", "zone", str(HERE / "zone.json"))
+ZONE_FILE = cfgmod.as_path("FRA_ZONE", "zone", str(cfgmod.data_home() / "zone.json"))
 
 
 def _zone_read():
@@ -412,7 +412,7 @@ def zone_set(z: dict):
 # The page keeps its IndexedDB working copy and pushes every save; on connect it pulls and the
 # newer version wins (LWW), so an enrollment done while offline revives at the next connect.
 # Vectors are identity data: gallery.json stays on the box (0o600, never deployed or synced).
-GALLERY_FILE = cfgmod.as_path("FRA_GALLERY", "gallery", str(HERE / "gallery.json"))
+GALLERY_FILE = cfgmod.as_path("FRA_GALLERY", "gallery", str(cfgmod.data_home() / "gallery.json"))
 GALLERY_LOCK = threading.Lock()
 GALLERY_MAX_B = 16 * 1024 * 1024
 _SET_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
@@ -480,7 +480,7 @@ def gallery_put(row: dict = Body(...)):
 # decision (plus, behind its own switch, every voting frame) so real traffic can answer "how
 # correct is this system". The rows carry identity names: they stay ON THE BOX (metrics/ is never
 # deployed, synced or reported); while the page records nothing, this service writes nothing.
-METRICS_DIR = cfgmod.as_path("FRA_METRICS_DIR", "metrics_dir", str(HERE / "metrics"))
+METRICS_DIR = cfgmod.as_path("FRA_METRICS_DIR", "metrics_dir", str(cfgmod.data_home() / "metrics"))
 METRICS_LOCK = threading.Lock()
 METRICS_MAX_B = 16 * 1024
 
