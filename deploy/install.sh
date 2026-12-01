@@ -111,12 +111,13 @@ install -d -m 0755 "$PREFIX"
 if command -v rsync >/dev/null; then
   rsync -a --delete --exclude metrics --exclude engines --exclude '*.engine' \
         --exclude sources.json --exclude gallery.json --exclude zone.json \
-        "$SRC/app/" "$PREFIX/"
+        --exclude .provisioned "$SRC/app/" "$PREFIX/"
 else
   # no rsync: copy the tree with tar, keeping user data out by listing what goes in
   ( cd "$SRC/app" && tar -cf - \
       --exclude=metrics --exclude=engines --exclude='*.engine' \
-      --exclude=sources.json --exclude=gallery.json --exclude=zone.json . ) \
+      --exclude=sources.json --exclude=gallery.json --exclude=zone.json \
+      --exclude=.provisioned . ) \
     | ( cd "$PREFIX" && tar -xf - )
 fi
 install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
@@ -269,7 +270,34 @@ else
   say "not a Jetson: the CPU (ONNX) runner needs no engines, skipping"
 fi
 
-# ---------------------------------------------------------------- 8. service
+# ---------------------------------------------------------------- 8. first boot
+step "first-boot provisioning"
+# An image is written to many boxes, so it cannot carry per-box identity: this script reads a
+# JSON file named after the board serial from a USB stick and applies hostname/cameras/thresholds
+# once. The script always lands, so an operator can run it by hand; the unit is only armed when
+# the package was built with --provision (a fleet image, not a single door).
+if [ -f "$SRC/provision/firstboot.sh" ]; then
+  install -m 0755 "$SRC/provision/firstboot.sh" /usr/local/bin/"$APP"-firstboot.sh
+  install -m 0644 "$SRC/provision/$APP-firstboot.service" /etc/systemd/system/"$APP"-firstboot.service
+  sed -i "s|@PREFIX@|$PREFIX|g; s|@APP@|$APP|g" /etc/systemd/system/"$APP"-firstboot.service
+  systemctl daemon-reload
+  if [ "${PROVISION:-0}" = 1 ]; then
+    systemctl enable "$APP"-firstboot.service >/dev/null
+    if [ -f "$PREFIX/.provisioned" ]; then
+      say "first boot already ran: $(head -1 "$PREFIX/.provisioned")"
+    else
+      say "armed: on the next boot this box looks for <serial>.json on a USB stick"
+      say "(now, by hand: sudo /usr/local/bin/$APP-firstboot.sh --identity <file> --dry-run)"
+    fi
+  else
+    say "installed, not armed (built without --provision)"
+    say "to provision this box: sudo /usr/local/bin/$APP-firstboot.sh --identity <file>"
+  fi
+else
+  say "the payload has no provision/ step, skipping"
+fi
+
+# ---------------------------------------------------------------- 9. service
 step "service"
 install -m 0644 "$SRC/deploy/$APP.service" "$UNIT"
 sed -i "s|@PREFIX@|$PREFIX|g; s|@USER@|$SERVICE_USER|g; s|@CONF_DIR@|$CONF_DIR|g" "$UNIT"
@@ -279,7 +307,7 @@ systemctl reset-failed "$APP.service" 2>/dev/null || true
 say "starting $APP.service"
 systemctl restart "$APP.service" || warn "the service did not start cleanly, see below"
 
-# ---------------------------------------------------------------- 9. prove it
+# ---------------------------------------------------------------- 10. prove it
 step "check"
 OK=0
 for i in $(seq 1 20); do

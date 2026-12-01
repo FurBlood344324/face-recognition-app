@@ -1,0 +1,21 @@
+[Unit]
+Description=face-recognition-app -- apply this box's identity once (hostname, cameras, thresholds)
+Documentation=file://@PREFIX@/docs/provisioning.md
+# the identity file lives on a USB stick; the stick and the network are irrelevant to the rest
+After=multi-user.target
+# a missing identity file is not an emergency: the box keeps the image defaults and this unit
+# reports failure (systemctl --failed), which is what makes the line notice
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# the script needs to know which tree this box installed, not assume /opt
+Environment=PREFIX=@PREFIX@
+ExecStart=/usr/local/bin/@APP@-firstboot.sh
+StandardOutput=journal
+StandardError=journal
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

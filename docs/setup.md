@@ -17,7 +17,7 @@ SDK Manager on a PC, *Jetson Xavier NX Developer Kit*, **L4T R35.6.5 / JetPack 5
 
 ```bash
 ssh <ssh-host> 'cat /etc/nv_tegra_release; dpkg -l tensorrt deepstream-6.3 | tail -2'
-sudo apt install -y python3.8-venv python3-pip rsync      # on the box
+sudo apt install -y python3.8-venv      # on the box (the installer does this if missing)
 ```
 
 ## 2. SSH alias
