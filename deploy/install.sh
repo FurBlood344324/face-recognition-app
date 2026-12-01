@@ -217,6 +217,40 @@ esac
 # ---------------------------------------------------------------- 7. engines
 step "inference engines"
 if [ "$ON_JETSON" = 1 ]; then
+  # Engines can travel inside the package (--with-engines): an engine is only valid on the same
+  # GPU and the same TensorRT build, so the payload's BUILD-INFO.txt is compared with this box
+  # before they are used. On any mismatch they are dropped and the engines are built here, which
+  # is always correct -- one extra step must never be able to install a wrong engine silently.
+  BUNDLED_OK=0
+  if ls "$SRC/engines/"*.engine >/dev/null 2>&1; then
+    INFO="$SRC/engines/BUILD-INFO.txt"
+    if [ ! -f "$INFO" ]; then
+      warn "the payload carries engines but no BUILD-INFO.txt -- not trusting them, building here"
+    else
+      BUNDLED_OK=1
+      HAVE_BOARD="$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || true)"
+      HAVE_TRT="$(python3 -c 'import tensorrt;print(tensorrt.__version__)' 2>/dev/null || true)"
+      # board + tensorrt are what an engine is actually bound to
+      for KEY in board tensorrt; do
+        WANT="$(sed -n "s/^$KEY=//p" "$INFO" | head -1)"
+        case "$KEY" in
+          board)    HAVE="$HAVE_BOARD" ;;
+          tensorrt) HAVE="$HAVE_TRT" ;;
+        esac
+        if [ -n "$WANT" ] && [ "$WANT" != "$HAVE" ]; then
+          BUNDLED_OK=0
+          warn "bundled engines are for $KEY=$WANT, this box is ${HAVE:-unknown} -- building here instead"
+          break
+        fi
+      done
+    fi
+  fi
+  if [ "$BUNDLED_OK" = 1 ]; then
+    cp -a "$SRC/engines/." "$PREFIX/engines/"
+    if ls "$SRC/pad/"*.engine >/dev/null 2>&1; then cp -a "$SRC/pad/"*.engine "$PREFIX/pad/"; fi
+    chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX/engines" "$PREFIX/pad"
+    say "the bundled engines match this box: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
+  fi
   if ls "$PREFIX"/engines/*.engine >/dev/null 2>&1; then
     say "using the engines already here: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
   else

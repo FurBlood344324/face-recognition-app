@@ -59,7 +59,11 @@ rsync -a --exclude __pycache__ --exclude .venv --exclude metrics --exclude engin
 rm -rf "$PKG/app/tests" 2>/dev/null || true
 cp -a "$MODELS_DIR"/*.onnx "$PKG/models/"
 if [ "$WITH_ENGINES" = 1 ]; then
-  cp -a engines/*.engine "$PKG/engines/" 2>/dev/null || true
+  # engines/ (with BUILD-INFO.txt, written by build_engines.sh) plus the liveness engine, which
+  # lives in pad/; install.sh compares BUILD-INFO.txt against the target before using any of it
+  cp -a engines/*.engine engines/BUILD-INFO.txt "$PKG/engines/" 2>/dev/null || true
+  install -d -m 0755 "$PKG/pad"
+  cp -a pad/*.engine "$PKG/pad/" 2>/dev/null || true
 fi
 cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh \
    deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true

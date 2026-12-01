@@ -46,3 +46,13 @@ if [ -f "$PAD_ONNX" ]; then
 else
   echo "note: $PAD_ONNX missing; liveness engine skipped"
 fi
+
+# What these engines are bound to. An engine is only valid on the same GPU and the same
+# TensorRT build, so the appliance records both and the installer refuses a mismatch.
+{
+  echo "board=$(tr -d '\0' < /proc/device-tree/model 2>/dev/null || echo unknown)"
+  echo "l4t=$(sed -n 's/^# R\([0-9]*\) .*REVISION: \([0-9.]*\).*/R\1.\2/p' /etc/nv_tegra_release 2>/dev/null | head -1)"
+  echo "tensorrt=$(python3 -c 'import tensorrt;print(tensorrt.__version__)' 2>/dev/null || dpkg-query -W -f='${Version}' tensorrt-libs 2>/dev/null || echo unknown)"
+  echo "precision=$PRECISION"
+  echo "built=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+} > engines/BUILD-INFO.txt
