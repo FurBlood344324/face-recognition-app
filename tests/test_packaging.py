@@ -67,6 +67,39 @@ class TestBuildInputs(unittest.TestCase):
                       "the missing-model error must point at the page that explains the export")
 
 
+class TestRouteSurface(unittest.TestCase):
+    """The split of app.py into app.py + sources.py must not lose a route.
+
+    A router that is defined but never included answers 404 while the module still imports
+    cleanly, so "it imports" proves nothing. This asserts the URL surface itself, against the
+    list the client actually calls.
+    """
+
+    EXPECTED = {
+        "/v1/analyze", "/v1/detect", "/v1/embed", "/v1/health", "/v1/stats",
+        "/v1/gallery", "/v1/zone", "/v1/metrics", "/v1/metrics/frame",
+        "/v1/sources", "/v1/sources/{name}/frame", "/v1/sources/{name}/analyze",
+        "/v1/sources/{name}/stream", "/v1/sources/{name}/video",
+    }
+
+    def test_every_route_is_registered(self):
+        try:
+            from starlette.testclient import TestClient  # noqa: F401
+            import app as A
+        except Exception as e:  # torch/onnx not installed in a shell-only CI job
+            raise unittest.SkipTest("app.py is not importable here (%s)" % str(e)[:60])
+        paths = {p for p in A.app.openapi()["paths"] if p.startswith("/v1")}
+        missing = self.EXPECTED - paths
+        self.assertFalse(missing, "routes disappeared from the app: %s" % sorted(missing))
+
+    def test_sources_module_is_separate_and_included(self):
+        text = (ROOT / "app.py").read_text(encoding="utf-8")
+        self.assertIn("include_router", text,
+                      "app.py no longer registers the sources router")
+        self.assertTrue((ROOT / "sources.py").is_file(),
+                        "sources.py is missing -- the camera routes had nowhere to go")
+
+
 class TestOperatorScripts(unittest.TestCase):
     def test_every_operator_script_ships_in_the_package(self):
         """A box has no git checkout: if a script is not in the payload, it does not exist.

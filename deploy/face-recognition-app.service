@@ -26,7 +26,13 @@ Environment=PORT=8765
 # only the guard that keeps the unit from crash-looping on a box with no engines yet.
 ExecStartPre=/bin/bash -c 'test -f @PREFIX@/engines/retinaface_mnet_v2.fp16.engine -o -f @PREFIX@/engines/retinaface_mnet_v2.fp32.engine'
 
-ExecStart=@PREFIX@/.venv/bin/python -m uvicorn app:app --host ${HOST} --port ${PORT} --workers 1
+# --limit-concurrency: one process, one GPU, one TensorRT context per engine -- every analyze
+# call serialises inside session.run() regardless of what the HTTP layer does, so letting 40
+# requests in (uvicorn's thread-pool default) only queues work that cannot run in parallel and
+# grows memory. Requests above the limit get a 503 instead of an ever-longer wait. Raised from
+# the default 0 (unlimited) deliberately; a second camera does not raise it, a second GPU would.
+Environment=MAX_CONCURRENCY=8
+ExecStart=@PREFIX@/.venv/bin/python -m uvicorn app:app --host ${HOST} --port ${PORT} --workers 1 --limit-concurrency ${MAX_CONCURRENCY}
 
 # The app opens GStreamer pipelines and TensorRT contexts; SIGINT lets uvicorn tear
 # the RTSP sources down instead of leaving gst-launch children behind.

@@ -151,6 +151,7 @@ CPU-only on a PC instead of 2-5: `./run.sh` then open `http://127.0.0.1:8765/`.
 | route | in | out |
 |---|---|---|
 | `GET /v1/health` | - | `engine_id`, `embedding_size`, `runner`, `providers`, `runners` |
+| `GET /v1/stats` | - | per-route request timing over the last 200 calls: `n`, `mean`, `p50`, `p95`, `max` (ms). Operational telemetry, in memory only -- read it next to the `ms` an analyse route returns to see how much of a request is HTTP and how much is inference |
 | `POST /v1/detect` | `image`, `threshold` | `faces[{bbox, kps[5][2], score}]` in image pixels |
 | `POST /v1/embed` | `image`, `kps` (JSON 5x2) | `embedding[512]`, L2-normalised |
 | `POST /v1/analyze` | `image`, `threshold` | detect + `embedding` per face, one round trip |
@@ -163,8 +164,18 @@ CPU-only on a PC instead of 2-5: `./run.sh` then open `http://127.0.0.1:8765/`.
 | `GET /v1/gallery` | `?set=` | the stored gallery payload for one engine set, or null (the box is the gallery's single source of truth, log 0348) |
 | `POST /v1/gallery` | `{set, version, payload}` | store one set's gallery, last-write-wins by version (a stale device cannot flatten a newer enrollment); 422 bad set/version/payload, 413 over 16 MB; `gallery.json`, 0o600, box-local identity data |
 
+Every `/v1` response also carries `X-Elapsed-Ms`: the time the service spent on the request,
+measured around the handler. Compare it with the `ms` in the body (decode + inference). The two
+being close means the HTTP layer is not the cost.
+
 Interactive schema at `/docs`. CORS allows localhost origins; `FRA_ORIGINS` (a regex; the old name `YUZ_ORIGINS` still works) adds
 another page origin.
+
+uvicorn runs with `--limit-concurrency 8` (installed unit). One process, one GPU and one
+TensorRT context per engine mean every `analyze` serialises inside `session.run()`; letting 40
+requests in (uvicorn's thread-pool default) only queues work that cannot run in parallel and
+grows memory. Above the limit the service answers 503 rather than making callers wait longer.
+`MAX_CONCURRENCY` in the unit sets it: a second camera does not raise it, a second GPU would.
 
 ## Docs
 
