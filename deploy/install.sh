@@ -133,11 +133,20 @@ fi
 # Whatever is per box is shared by every release through a symlink: the venv (built against
 # this box's Python and JetPack packages), models (identical between releases, and large),
 # engines and pad (bound to this board), and metrics (the running log).
-SHARED=".venv models engines pad metrics"
+SHARED=".venv models engines metrics"
 for leaf in $SHARED; do
   if [ ! -e "$NEW/$leaf" ]; then ln -sfn "../../$leaf" "$NEW/$leaf"; fi
 done
+# pad/ is the one leaf that is BOTH code and data: the release carries the ONNX sources
+# (pad/upstream/*.onnx, used when an engine has to be built) and the build writes the resulting
+# engine next to them. So it cannot be a plain symlink -- that hides the ONNX files -- and it
+# cannot stay per release either, because pruning deletes old releases and would take the
+# liveness engine with it. Keep the release copy for the sources and point the engine path at
+# the shared tree, which is where build_engines.sh is told to write (see PAD_ENGINE_DIR below).
 install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
+if [ -f "$NEW/pad/antispoof_mn3."*.engine ] 2>/dev/null; then
+  mv "$NEW/pad/antispoof_mn3."*.engine "$NEW/pad/antispoof_mn3."*.log "$PREFIX/pad/" 2>/dev/null || true
+fi
 if [ -d "$SRC/models" ]; then cp -a "$SRC/models/." "$PREFIX/models/"; fi
 
 # cut over. The tree being replaced is remembered as `previous`, so rollback never guesses.
@@ -187,20 +196,25 @@ fi
 step "config"
 # 0755: the service runs as SERVICE_USER and reads config.json through this directory
 install -d -m 0755 "$CONF_DIR"
-if [ -f "$CONF_DIR/config.json" ]; then
-  say "keeping the existing config.json"
-else
-  install -m 0644 "$SRC/deploy/config.example.json" "$CONF_DIR/config.json"
-  python3 - "$CONF_DIR/config.json" "$PREFIX" "$ON_JETSON" <<'PY'
+EXISTING_CONF=0
+[ -f "$CONF_DIR/config.json" ] && EXISTING_CONF=1
+[ "$EXISTING_CONF" = 1 ] || install -m 0644 "$SRC/deploy/config.example.json" "$CONF_DIR/config.json"
+# Two different jobs, so two different rules:
+#
+#   * the `paths` block is not a preference, it is this layout. It is rewritten on every run --
+#     an upgrade that keeps a stale client path, or a path into a release that was just pruned,
+#     breaks the box in a way no operator can see. client/ is code and lives in the release.
+#   * everything else in the file belongs to the operator and is only filled in when absent.
+python3 - "$CONF_DIR/config.json" "$PREFIX" "$ON_JETSON" <<'PYCONF'
 import json, sys
 path, prefix, on_jetson = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
 with open(path) as fh:
     data = json.load(fh)
-data.setdefault("paths", {})
-for key, leaf in (("models", "models"), ("engines", "engines"), ("client", "client"),
+paths = data.setdefault("paths", {})
+for key, leaf in (("client", "current/client"), ("models", "models"), ("engines", "engines"),
                   ("metrics_dir", "metrics"), ("gallery", "gallery.json"),
                   ("zone", "zone.json"), ("sources", "sources.json")):
-    data["paths"][key] = "%s/%s" % (prefix, leaf)
+    paths[key] = "%s/%s" % (prefix, leaf)
 if not on_jetson:
     data.setdefault("service", {})["runner"] = "onnx-cpu"
     data["service"]["precision"] = "fp32"
@@ -208,8 +222,11 @@ with open(path, "w") as fh:
     json.dump(data, fh, indent=2)
     fh.write("\n")
 print("  runner: %s" % data["service"].get("runner"))
-PY
-  chmod 0644 "$CONF_DIR/config.json"
+PYCONF
+chmod 0644 "$CONF_DIR/config.json"
+if [ "$EXISTING_CONF" = 1 ]; then
+  say "kept the existing config.json (paths re-pinned to this layout)"
+else
   say "wrote $CONF_DIR/config.json"
 fi
 
@@ -332,7 +349,10 @@ if [ "$ON_JETSON" = 1 ]; then
   else
     say "no engines yet: building them now, this takes about 15 minutes on an NX and is not skippable"
     say "(they are bound to THIS board and THIS TensorRT version -- they are never copied between boxes)"
-    if runuser -u "$SERVICE_USER" -- "$PREFIX/current/build_engines.sh"; then
+    # PAD_ENGINE_DIR: under the release layout pad/ inside the release is deleted when that
+    # release is pruned, so the built liveness engine must land in the shared tree.
+    if runuser -u "$SERVICE_USER" -- env PAD_ENGINE_DIR="$PREFIX/pad" \
+         "$PREFIX/current/build_engines.sh"; then
       chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX/engines" "$PREFIX/pad"
       say "engines: $(ls "$PREFIX"/engines/*.engine | xargs -n1 basename | tr '\n' ' ')"
       ls "$PREFIX"/pad/*.engine >/dev/null 2>&1 && \

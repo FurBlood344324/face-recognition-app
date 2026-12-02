@@ -38,11 +38,17 @@ fi
 # Liveness (log 0353): ORT 1.19.2 aborts on these weights on Jetson, so the anti-spoof model
 # is served through TRT like the pair above. Optional: without it `analyze` simply omits `pad`.
 PAD_ONNX=pad/upstream/anti-spoof-mn3.onnx
+# Where the built liveness engine lands. pad/ inside a release holds the ONNX sources and is
+# deleted when that release is pruned, so under the release layout the engine belongs in the
+# shared tree. The installer passes PAD_ENGINE_DIR; a plain checkout leaves it unset and the
+# engine sits next to its sources as before. app.py resolves the same place via data_home().
+PAD_ENGINE_DIR="${PAD_ENGINE_DIR:-pad}"
+mkdir -p "$PAD_ENGINE_DIR"
 if [ -f "$PAD_ONNX" ]; then
-  "$TRTEXEC" --onnx="$PAD_ONNX" --saveEngine="pad/antispoof_mn3.$PRECISION.engine" $FLAG \
-    --workspace=1024 > "pad/antispoof_mn3.$PRECISION.log" 2>&1
-  grep -e "mean:" -e "GPU Compute" "pad/antispoof_mn3.$PRECISION.log" | tail -2 | sed "s/^/pad: /"
-  echo "pad -> pad/antispoof_mn3.$PRECISION.engine"
+  "$TRTEXEC" --onnx="$PAD_ONNX" --saveEngine="$PAD_ENGINE_DIR/antispoof_mn3.$PRECISION.engine" $FLAG \
+    --workspace=1024 > "$PAD_ENGINE_DIR/antispoof_mn3.$PRECISION.log" 2>&1
+  grep -e "mean:" -e "GPU Compute" "$PAD_ENGINE_DIR/antispoof_mn3.$PRECISION.log" | tail -2 | sed "s/^/pad: /"
+  echo "pad -> $PAD_ENGINE_DIR/antispoof_mn3.$PRECISION.engine"
 else
   echo "note: $PAD_ONNX missing; liveness engine skipped"
 fi

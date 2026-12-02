@@ -42,8 +42,11 @@ ProtectSystem=full
 ProtectHome=read-only
 # the service writes only these trees; sources.json/gallery.json are read-only to it.
 # pad/ is here because the first boot writes pad/antispoof_mn3.<prec>.engine there too.
+# A leading "-" means "fine if it is not there yet": on a clean install gallery.json and
+# zone.json do not exist, and an unprefixed missing path makes systemd fail the whole unit with
+# 226/NAMESPACE before ExecStart ever runs.
 ReadWritePaths=@PREFIX@/metrics @PREFIX@/engines @PREFIX@/pad \
-               @PREFIX@/gallery.json @PREFIX@/zone.json
+               -@PREFIX@/gallery.json -@PREFIX@/zone.json
 
 [Install]
 WantedBy=multi-user.target

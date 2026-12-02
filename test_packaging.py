@@ -72,6 +72,77 @@ class TestInstallPipStep(unittest.TestCase):
         self.assertIn("the venv cannot import cv2/numpy/onnxruntime/fastapi", self.text)
 
 
+class TestUnitFile(unittest.TestCase):
+    def setUp(self):
+        self.text = read(ROOT / "deploy" / "face-recognition-app.service")
+
+    def test_readwrite_paths_tolerate_missing_identity_files(self):
+        """A clean box has no gallery.json or zone.json yet.
+
+        systemd fails the entire unit with 226/NAMESPACE when ReadWritePaths names a path that
+        does not exist and carries no "-" prefix, so ExecStart never runs. That is exactly what
+        happened on the 2026-12-02 rehearsal: the service crash-looped with
+        "/run/systemd/unit-root/opt/face-recognition-app/gallery.json: No such file or directory".
+        """
+        for line in self.text.splitlines():
+            if not line.startswith("ReadWritePaths=") and not line.startswith(" "):
+                continue
+            for token in line.split():
+                if token.endswith(("gallery.json", "zone.json")):
+                    self.assertTrue(
+                        token.startswith("-") or token.startswith("ReadWritePaths=-"),
+                        "%r must carry a '-' prefix: the file does not exist on a clean "
+                        "install and an unprefixed missing path kills the unit with "
+                        "226/NAMESPACE" % token)
+
+
+class TestSharedLeaves(unittest.TestCase):
+    def setUp(self):
+        self.text = read(INSTALL)
+
+    def test_pad_is_not_a_shared_symlink_leaf(self):
+        """pad/ is both code and data: it carries the ONNX sources the build needs.
+
+        Symlinking it would hide those sources; keeping it per release would put the built
+        liveness engine inside a tree that pruning deletes. It therefore has to be a real
+        directory in the release, with the built engine in the shared tree.
+        """
+        line = [ln for ln in self.text.splitlines() if ln.startswith("SHARED=")]
+        self.assertTrue(line, "SHARED= not found")
+        self.assertNotIn("pad", line[0].split('"')[1].split(),
+                         "pad/ must not be a shared symlink leaf")
+
+    def test_engine_build_is_told_where_to_put_the_liveness_engine(self):
+        """build_engines.sh defaults to pad/ relative to the release; the installer must override."""
+        self.assertIn("PAD_ENGINE_DIR=", self.text,
+                      "install.sh must pass PAD_ENGINE_DIR so the built liveness engine lands "
+                      "in the shared tree instead of the prunable release directory")
+        # build_engines.sh travels inside app/, not at the payload root
+        build = read(ROOT / "build_engines.sh")
+        self.assertIn("PAD_ENGINE_DIR=", build,
+                      "build_engines.sh must honour PAD_ENGINE_DIR, otherwise the liveness "
+                      "engine is written next to its sources inside the prunable release")
+
+
+class TestConfigPaths(unittest.TestCase):
+    def setUp(self):
+        self.text = read(INSTALL)
+
+    def test_client_path_follows_the_running_release(self):
+        """client/ is code: under the release layout it is not at the prefix root at all."""
+        self.assertIn('"current/client"', self.text,
+                      "the client path must resolve inside current/, not at the prefix root")
+
+    def test_paths_are_rewritten_on_every_install(self):
+        """A stale path into a pruned release breaks the box silently."""
+        # the python block must run unconditionally, not only when config.json was just created
+        block = self.text[self.text.find('step "config"'):self.text.find('step "operator data"')]
+        self.assertIn("python3 - ", block)
+        self.assertIn("EXISTING_CONF", block,
+                      "the config step must distinguish 'just created' from 'already there' and "
+                      "still rewrite the paths block in both cases")
+
+
 class TestEngineGate(unittest.TestCase):
     def setUp(self):
         self.text = read(INSTALL)
