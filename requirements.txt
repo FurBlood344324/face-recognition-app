@@ -1,9 +1,14 @@
 # PC / CPU install (Python 3.11): the service plus what scripts/export_models.py needs.
 # On the Jetson use requirements-jetson.txt instead; there numpy/OpenCV come from the system.
-# `uniface` pulls numpy, onnxruntime and opencv-python; `onnx` is a separate package it does
-# not depend on, and scripts/export_models.py calls it directly.
+# For the service alone (no export step, e.g. CI running under 3.8) use requirements-runtime.txt.
+#
+# `onnx` and `onnxruntime` are both explicit: export_models.py runs the same tensor through the
+# original and the pinned graph to prove the pin changed nothing, so it needs a runtime as well
+# as the format library. `uniface` happens to pull onnxruntime today -- depending on that
+# transitively is how CI broke with ModuleNotFoundError after uniface bumped its deps.
 fastapi>=0.110
 uvicorn[standard]>=0.29
 python-multipart>=0.0.9
 onnx>=1.14
+onnxruntime>=1.16
 uniface>=4.2

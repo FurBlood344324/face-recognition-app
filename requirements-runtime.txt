@@ -1,0 +1,8 @@
+# What the SERVICE needs at run time. `requirements.txt` is for the PC-side export step and
+# pulls `uniface`, which publishes only for 3.11 -- the Jetson runs 3.8, so installing
+# requirements.txt there fails with "No matching distribution found for uniface".
+# On the Jetson numpy/OpenCV come from the system (see requirements-jetson.txt).
+fastapi>=0.110
+uvicorn[standard]>=0.29
+python-multipart>=0.0.9
+onnxruntime>=1.16

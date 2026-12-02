@@ -8,7 +8,7 @@ out of an error message.
 |---|---|---|---|
 | **ONNX models** (`models/*.static.onnx`, ~38 MB) | `build_appliance.sh`, `release.sh`, `deploy.sh`, the service | `scripts/export_models.py` -- downloads weights via `uniface`, pins the shape | no (`models/` git-ignored) |
 | face images for the two image tests | `tests/test_api.py`, `tests/test_facecore.py` | your own folder + `YUZ_FIXTURES=<dir>` | **never** (personal data) |
-| `uniface` package | `scripts/export_models.py`, `tests/test_facecore.py` | `pip install -r requirements.txt` | no (a PC-only dependency; it needs 3.11) |
+| `uniface` package | `scripts/export_models.py`, `tests/test_facecore.py` | `pip install -r requirements.txt` -- **3.11 only**, it publishes no 3.8 build | no (a PC-only dependency) |
 | makeself | `build_appliance.sh` | fetched automatically into `.tools/`, pinned to `release-2.7.1` | no (downloaded once) |
 | `engines/*.engine` | the running service on a Jetson | `build_engines.sh`, **on the box** (~14 min) | **never** (bound to the board) |
 | camera credentials (`sources.json`) | the running service | the camera's own page; `sources.example.json` shows the shape | **never** |
@@ -52,7 +52,9 @@ They land in `~/.uniface/models/`. That cache holds **many** models (525 MB here
 
 ## Producing them
 
-On a PC with Python 3.11 (the Jetson runs 3.8, which `uniface` does not support):
+On a PC with Python 3.11. The Jetson runs 3.8 and `uniface` publishes no build for it, so this
+step cannot run on the box -- which is also why CI installs the export dependencies under 3.11
+and the runtime ones under 3.8 (`requirements.txt` vs `requirements-runtime.txt`):
 
 ```bash
 python3 -m venv .venv

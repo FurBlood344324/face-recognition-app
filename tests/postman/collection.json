@@ -1,0 +1,208 @@
+{
+  "info": {
+    "name": "face-recognition-app",
+    "description": "The HTTP contract as an outside client sees it. Deliberately small: the Python tests already cover behaviour in-process, so newman's job is the surface a real caller depends on -- status codes, content types, CORS, and the headers the app promises. Runs in CI against a live uvicorn.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "base", "value": "http://127.0.0.1:8765" }
+  ],
+  "item": [
+    {
+      "name": "health",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('json', () => pm.response.to.be.json);",
+              "const b = pm.response.json();",
+              "pm.test('ok is true', () => pm.expect(b.ok).to.eql(true));",
+              "pm.test('reports a runner', () => pm.expect(b.runner).to.be.a('string').and.not.empty);",
+              "pm.test('embedding size is 512', () => pm.expect(b.embedding_size).to.eql(512));",
+              "pm.test('elapsed header present', () => pm.expect(pm.response.headers.has('X-Elapsed-Ms')).to.be.true);",
+              "pm.test('CORP cross-origin', () => pm.expect(pm.response.headers.get('Cross-Origin-Resource-Policy')).to.eql('cross-origin'));"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/health" }
+    },
+    {
+      "name": "stats",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('has a window size', () => pm.expect(b.window).to.be.a('number'));",
+              "pm.test('routes is an object', () => pm.expect(b.routes).to.be.an('object'));",
+              "pm.test('health appears after being called', () => pm.expect(b.routes).to.have.property('/v1/health'));",
+              "const h = b.routes['/v1/health'];",
+              "pm.test('percentiles ordered', () => { pm.expect(h.p50).to.be.at.most(h.p95); pm.expect(h.p95).to.be.at.most(h.max); });"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/stats" }
+    },
+    {
+      "name": "sources",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('sources is an array', () => pm.expect(b.sources).to.be.an('array'));",
+              "pm.test('credentials never leave the box', () => {",
+              "  const raw = pm.response.text();",
+              "  pm.expect(raw).to.not.match(/password/i);",
+              "  pm.expect(raw).to.not.match(/rtsp:\\/\\//);",
+              "});",
+              "if ((b.sources || []).length) {",
+              "  pm.test('a source has a name and a role', () => {",
+              "    pm.expect(b.sources[0]).to.have.property('name');",
+              "    pm.expect(b.sources[0]).to.have.property('role');",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/sources" }
+    },
+    {
+      "name": "zone",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('on is boolean', () => pm.expect(b.on).to.be.a('boolean'));",
+              "pm.test('pts is an array or null', () => pm.expect(b.pts === null || Array.isArray(b.pts)).to.be.true);",
+              "if (Array.isArray(b.pts)) {",
+              "  pm.test('each point is a normalised pair', () => b.pts.forEach(p => {",
+              "    pm.expect(p).to.have.lengthOf(2);",
+              "    pm.expect(p[0]).to.be.within(0, 1); pm.expect(p[1]).to.be.within(0, 1);",
+              "  }));",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/zone" }
+    },
+    {
+      "name": "gallery",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "const b = pm.response.json();",
+              "pm.test('answers with a payload or null', () => pm.expect(b.payload === null || typeof b.payload === 'object').to.be.true);",
+              "if (b.payload) {",
+              "  pm.test('payload carries ids and vectors', () => {",
+              "    pm.expect(b.payload).to.have.property('ids');",
+              "    pm.expect(b.payload).to.have.property('vectors');",
+              "  });",
+              "}"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/gallery?set=retinaface-arcface" }
+    },
+    {
+      "name": "analyze without an image",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('422, not 500', () => pm.response.to.have.status(422));",
+              "pm.test('the error names the field', () => pm.expect(pm.response.text().toLowerCase()).to.include('image'));"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "POST", "header": [], "url": "{{base}}/v1/analyze" }
+    },
+    {
+      "name": "unknown route",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404', () => pm.response.to.have.status(404));"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/does-not-exist" }
+    },
+    {
+      "name": "unknown source is a 404 from the handler",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('404, not 500', () => pm.response.to.have.status(404));",
+              "pm.test('says unknown source', () => pm.expect(pm.response.text().toLowerCase()).to.include('unknown'));"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/v1/sources/__none__/frame" }
+    },
+    {
+      "name": "CORS preflight",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('2xx', () => pm.expect(pm.response.code).to.be.within(200, 299));",
+              "pm.test('allows a localhost origin', () => pm.expect(pm.response.headers.get('access-control-allow-origin')).to.eql('http://127.0.0.1:4173'));",
+              "pm.test('allows POST', () => pm.expect(pm.response.headers.get('access-control-allow-methods') || '').to.include('POST'));"
+            ]
+          }
+        }
+      ],
+      "request": {
+        "method": "OPTIONS",
+        "header": [
+          { "key": "Origin", "value": "http://127.0.0.1:4173" },
+          { "key": "Access-Control-Request-Method", "value": "POST" }
+        ],
+        "url": "{{base}}/v1/analyze"
+      }
+    },
+    {
+      "name": "the page is served by the same process",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test('200', () => pm.response.to.have.status(200));",
+              "pm.test('html', () => pm.expect(pm.response.headers.get('content-type') || '').to.include('text/html'));",
+              "pm.test('is the real page, not a stub', () => pm.expect(pm.response.text().length).to.be.above(20000));"
+            ]
+          }
+        }
+      ],
+      "request": { "method": "GET", "header": [], "url": "{{base}}/" }
+    }
+  ]
+}

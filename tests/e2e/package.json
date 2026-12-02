@@ -1,0 +1,11 @@
+{
+  "name": "face-recognition-app-e2e",
+  "private": true,
+  "description": "Browser tests for the served page. Kept in tests/e2e so the Python project has no npm dependency of its own.",
+  "scripts": {
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.0"
+  }
+}

@@ -15,7 +15,7 @@ import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent  # tests/ -> project root
+ROOT = Path(__file__).resolve().parents[2]  # tests/unit/ -> project root
 BUILD = ROOT / "build_appliance.sh"
 INSTALL = ROOT / "deploy" / "install.sh"
 

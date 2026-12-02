@@ -1,12 +1,38 @@
-name: offline tests
+name: tests
+
+# Four layers, cheapest first, so a broken unit test fails in seconds instead of after a
+# browser download. Each layer depends on something different:
+#
+#   unit         pure Python: no GPU, no camera, no network, no models
+#   integration  starts app:app in-process; needs the ONNX models (not in the repo)
+#   api          newman against a live uvicorn -- the surface a real caller sees
+#   e2e          Playwright against a live uvicorn -- the page in a real browser
+#
+# e2e runs on release only: it downloads a browser (~120 MB) and mostly re-proves what the
+# api layer proves over HTTP. Per-commit runs get unit + integration + api.
+
 on:
   push:
     branches: [main]
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+concurrency:
+  # one run per ref: a force-push cancels the previous run instead of queueing behind it
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The models are not in the repo (models/ is git-ignored): the export step fetches the
+  # weights once per run and pins them to a static shape. Needs the network; ~30 s.
+  FRA_MODELS: ${{ github.workspace }}/models
 
 jobs:
-  tests:
-    runs-on: ubuntu-22.04  # python 3.8 (what the Jetson runs) has no build for newer runners
+  unit:
+    name: unit
+    runs-on: ubuntu-22.04  # python 3.8 (what the Jetson runs) has no build on newer runners
     strategy:
       matrix:
         python: ["3.8", "3.11"]
@@ -15,20 +41,136 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      # cv2 is imported by source.py and by the tests that read images; numpy by nearly all of
-      # them. Neither needs a GPU or a camera, which is the point of this suite.
       - run: pip install numpy opencv-python-headless
-      # Two tests need things that are deliberately not in the repo: face images (personal data)
-      # and the uniface package (PC-side only). They print SKIP and the runner reports them as
-      # skipped rather than failed, so this job covers what can be covered offline.
-      - run: ./tests/run_all.sh
+      - run: ./tests/run_all.sh unit
+
+  integration:
+    name: integration
+    runs-on: ubuntu-22.04
+    needs: unit
+    steps:
+      - uses: actions/checkout@v4
+      # Two interpreters on purpose: `uniface` (which fetches and pins the weights) publishes
+      # only for 3.11, while the service itself must be importable on 3.8, the Jetson's Python.
+      # A single 3.8 job cannot export the models at all -- "No matching distribution".
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: export the models (weights are not in the repo)
+        run: |
+          pip install -r requirements.txt
+          python scripts/export_models.py --wide --out "$FRA_MODELS"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - run: |
+          pip install -r requirements-runtime.txt numpy opencv-python-headless
+          ./tests/run_all.sh integration
+      - name: the app starts and answers
+        env:
+          FRA_RUNNER: onnx
+          FRA_METRICS_DIR: ${{ runner.temp }}/metrics
+        run: |
+          python -m uvicorn app:app --host 127.0.0.1 --port 8765 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8765/v1/health >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "the app did not answer in 60 s"; exit 1
+
+  api:
+    name: api (newman)
+    runs-on: ubuntu-22.04
+    needs: integration
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: export the models
+        run: |
+          pip install -r requirements.txt
+          python scripts/export_models.py --wide --out "$FRA_MODELS"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: pip install -r requirements-runtime.txt numpy opencv-python-headless
+      - name: start the service
+        env:
+          FRA_RUNNER: onnx
+          FRA_METRICS_DIR: ${{ runner.temp }}/metrics
+        run: |
+          python -m uvicorn app:app --host 127.0.0.1 --port 8765 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8765/v1/health >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "the app did not answer in 60 s"; exit 1
+      # The collection is the contract as an outside client sees it: status codes, content
+      # types, CORS headers, and the credentials-never-leak assertion on /v1/sources.
+      - run: npx --yes newman run tests/postman/collection.json --env-var base=http://127.0.0.1:8765 --reporters cli
+
+  e2e:
+    name: e2e (playwright)
+    runs-on: ubuntu-22.04
+    needs: api
+    # Release only: the browser download is ~120 MB and the page checks mostly repeat what the
+    # api job already proved over HTTP. A manual run can ask for it.
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: export the models
+        run: |
+          pip install -r requirements.txt
+          python scripts/export_models.py --wide --out "$FRA_MODELS"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.8"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: pip install -r requirements-runtime.txt numpy opencv-python-headless
+      - name: playwright
+        working-directory: tests/e2e
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+      - name: start the service
+        env:
+          FRA_RUNNER: onnx
+          FRA_METRICS_DIR: ${{ runner.temp }}/metrics
+        run: |
+          python -m uvicorn app:app --host 127.0.0.1 --port 8765 &
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8765/v1/health >/dev/null 2>&1 && exit 0
+            sleep 1
+          done
+          echo "the app did not answer in 60 s"; exit 1
+      - name: run
+        working-directory: tests/e2e
+        env:
+          BASE_URL: http://127.0.0.1:8765
+          CI: "true"
+        run: npx playwright test
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-report
+          path: tests/e2e/playwright-report/
+          retention-days: 7
 
   shell:
-    runs-on: ubuntu-22.04  # 3.8 (the Jetson Python) has no build for newer runners
+    name: shell syntax
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       # Syntax only: these scripts run on a Jetson against real hardware, so the CI can prove
       # they parse and nothing more. deploy/*.sh is here because a broken installer is worse
       # than a broken app -- it fails before anything else can.
       - run: for f in deploy.sh run.sh build_engines.sh build_appliance.sh release.sh deploy/*.sh tests/run_all.sh ds/scripts/*.sh; do echo "  $f"; bash -n "$f"; done
-      - run: python3 -m py_compile ds/scripts/meter.py

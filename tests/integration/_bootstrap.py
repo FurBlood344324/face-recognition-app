@@ -17,8 +17,8 @@ tests that need these imports are not written for -I.
 import os
 import sys
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(HERE)
+HERE = os.path.dirname(os.path.abspath(__file__))   # tests/<layer>
+ROOT = os.path.dirname(os.path.dirname(HERE))       # the project root, two levels up
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
