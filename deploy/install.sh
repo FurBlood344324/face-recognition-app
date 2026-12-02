@@ -144,8 +144,21 @@ done
 # liveness engine with it. Keep the release copy for the sources and point the engine path at
 # the shared tree, which is where build_engines.sh is told to write (see PAD_ENGINE_DIR below).
 install -d -m 0755 "$PREFIX/metrics" "$PREFIX/engines" "$PREFIX/pad" "$PREFIX/models"
-if [ -f "$NEW/pad/antispoof_mn3."*.engine ] 2>/dev/null; then
-  mv "$NEW/pad/antispoof_mn3."*.engine "$NEW/pad/antispoof_mn3."*.log "$PREFIX/pad/" 2>/dev/null || true
+# Rescue a liveness engine that an earlier install left inside its own release directory: this
+# release is about to be pruned, and with the engine gone the door keeps working while liveness
+# quietly turns itself off -- the worst possible failure for a security product.
+if ! ls "$PREFIX/pad/"*.engine >/dev/null 2>&1; then
+  for old in "$RELEASES"/*/pad; do
+    [ -d "$old" ] || continue
+    if ls "$old"/*.engine >/dev/null 2>&1; then
+      cp -a "$old"/*.engine "$PREFIX/pad/" 2>/dev/null || true
+      say "carried the liveness engine out of $(basename "$(dirname "$old")") before pruning it"
+      break
+    fi
+  done
+fi
+if ls "$NEW/pad/"*.engine >/dev/null 2>&1; then
+  cp -a "$NEW/pad/"*.engine "$PREFIX/pad/" 2>/dev/null || true
 fi
 if [ -d "$SRC/models" ]; then cp -a "$SRC/models/." "$PREFIX/models/"; fi
 

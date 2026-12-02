@@ -124,6 +124,21 @@ class TestSharedLeaves(unittest.TestCase):
                       "engine is written next to its sources inside the prunable release")
 
 
+class TestLivenessEngineSurvivesUpgrade(unittest.TestCase):
+    def test_engine_is_carried_out_of_a_release_about_to_be_pruned(self):
+        """An install that wrote the engine into releases/<ver>/pad/ must not lose it.
+
+        With the engine gone the door keeps working and liveness turns itself off silently --
+        the worst failure mode for a security product, because nothing looks broken.
+        """
+        text = read(INSTALL)
+        block = text[text.find('install -d -m 0755 "$PREFIX/metrics"'):]
+        block = block[:block.find("# cut over")]
+        self.assertIn("carried the liveness engine", block,
+                      "install.sh must move a liveness engine found in an old release's pad/ "
+                      "into the shared tree before pruning that release")
+
+
 class TestConfigPaths(unittest.TestCase):
     def setUp(self):
         self.text = read(INSTALL)
