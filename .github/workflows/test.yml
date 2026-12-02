@@ -3,9 +3,10 @@ on:
   push:
     branches: [main]
   pull_request:
+
 jobs:
-  source:
-    runs-on: ubuntu-22.04  # 3.8 (the Jetson Python) has no build for newer runners
+  tests:
+    runs-on: ubuntu-22.04  # python 3.8 (what the Jetson runs) has no build for newer runners
     strategy:
       matrix:
         python: ["3.8", "3.11"]
@@ -14,11 +15,20 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      # cv2 is imported by source.py and by the tests that read images; numpy by nearly all of
+      # them. Neither needs a GPU or a camera, which is the point of this suite.
       - run: pip install numpy opencv-python-headless
-      - run: python -I test_source.py
+      # Two tests need things that are deliberately not in the repo: face images (personal data)
+      # and the uniface package (PC-side only). They print SKIP and the runner reports them as
+      # skipped rather than failed, so this job covers what can be covered offline.
+      - run: ./tests/run_all.sh
+
   shell:
     runs-on: ubuntu-22.04  # 3.8 (the Jetson Python) has no build for newer runners
     steps:
       - uses: actions/checkout@v4
-      - run: for f in deploy.sh run.sh build_engines.sh ds/scripts/*.sh; do bash -n "$f"; done
+      # Syntax only: these scripts run on a Jetson against real hardware, so the CI can prove
+      # they parse and nothing more. deploy/*.sh is here because a broken installer is worse
+      # than a broken app -- it fails before anything else can.
+      - run: for f in deploy.sh run.sh build_engines.sh build_appliance.sh release.sh deploy/*.sh tests/run_all.sh ds/scripts/*.sh; do echo "  $f"; bash -n "$f"; done
       - run: python3 -m py_compile ds/scripts/meter.py

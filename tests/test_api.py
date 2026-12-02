@@ -4,9 +4,10 @@
 """
 import json, os, sys
 import numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
-FIX = os.environ.get("YUZ_FIXTURES", "fixtures")  # face images are not in the repo; set YUZ_FIXTURES to a folder of your own
+import _bootstrap  # noqa: F401  (puts the project root on sys.path)
+FIX = _bootstrap.FIXTURES  # face images are personal data and are not in the repo
+if not _bootstrap.fixtures_available():
+    raise SystemExit("SKIP  no face images at %s -- set YUZ_FIXTURES to a folder of your own" % FIX)
 from fastapi.testclient import TestClient
 import app as A
 

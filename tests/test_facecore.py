@@ -4,12 +4,17 @@
 """
 import os, sys
 import cv2, numpy as np
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "..", ".."))
-FIX = os.environ.get("YUZ_FIXTURES", "fixtures")  # face images are not in the repo; set YUZ_FIXTURES to a folder of your own
+import _bootstrap  # noqa: F401  (puts the project root on sys.path)
+FIX = _bootstrap.FIXTURES  # face images are personal data and are not in the repo
+if not _bootstrap.fixtures_available():
+    raise SystemExit("SKIP  no face images at %s -- set YUZ_FIXTURES to a folder of your own" % FIX)
 CPU = ["CPUExecutionProvider"]
 
-from uniface.constants import ArcFaceWeights, RetinaFaceWeights
+try:
+    from uniface.constants import ArcFaceWeights, RetinaFaceWeights
+except ImportError:
+    raise SystemExit("SKIP  the uniface package is not installed (this test compares facecore "
+                     "against it; run it on the PC, not on the box)")
 from uniface.model_store import verify_model_weights
 from uniface.detection import RetinaFace
 from uniface.recognition import ArcFace

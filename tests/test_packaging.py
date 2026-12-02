@@ -15,7 +15,7 @@ import re
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parent.parent  # tests/ -> project root
 BUILD = ROOT / "build_appliance.sh"
 INSTALL = ROOT / "deploy" / "install.sh"
 
@@ -43,6 +43,44 @@ class TestPackagingFlags(unittest.TestCase):
         text = read(BUILD)
         self.assertIn("--with-wheels", text)
         self.assertIn("pip download", text)
+
+
+class TestBuildInputs(unittest.TestCase):
+    def setUp(self):
+        self.text = read(BUILD)
+
+    def test_wide_detector_is_required(self):
+        """det_wide defaults to true: without the wide model every frame silently falls back.
+
+        The build used to check only the two core models, so a package could ship without the
+        640x384 detector and still install -- the service would simply stop using it, which is
+        an accuracy loss nobody sees.
+        """
+        block = self.text[self.text.find("for m in retinaface_mnet_v2.static.onnx"):]
+        block = block[:block.find("done")]
+        self.assertIn("640x384", block,
+                      "build_appliance.sh must require retinaface_mnet_v2_640x384.static.onnx")
+
+    def test_missing_model_error_says_how_to_get_it(self):
+        """The models are not in the repo; a bare 'missing file' sends the reader hunting."""
+        self.assertIn("docs/models.md", self.text,
+                      "the missing-model error must point at the page that explains the export")
+
+
+class TestOperatorScripts(unittest.TestCase):
+    def test_every_operator_script_ships_in_the_package(self):
+        """A box has no git checkout: if a script is not in the payload, it does not exist.
+
+        deploy/restore.sh was written after the packaging list and would have been left behind,
+        so an operator would have had to copy it by hand -- exactly the local dependency this
+        package is supposed to remove.
+        """
+        text = read(BUILD)
+        block = text[text.find("cp deploy/install.sh"):]
+        block = block[:block.find("|| true")]
+        for script in ("install.sh", "uninstall.sh", "migrate-existing.sh",
+                       "rollback.sh", "restore.sh"):
+            self.assertIn(script, block, "deploy/%s is not copied into the package" % script)
 
 
 class TestInstallPipStep(unittest.TestCase):

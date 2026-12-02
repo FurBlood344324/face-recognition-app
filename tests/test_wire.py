@@ -1,6 +1,7 @@
 """wire.py is pure: no engine, no camera, no network. `python test_wire.py`."""
 import numpy as np
 
+import _bootstrap  # noqa: F401  (puts the project root on sys.path)
 import wire
 
 rng = np.random.RandomState(7)

@@ -90,8 +90,18 @@ Read-only on the box: one ssh, PASS/FAIL/WARN per prerequisite, `sources.json` o
 
 ## Appliance install (preferred on a box that must survive reboots)
 
+The package carries the models, so they must be produced first -- once, on a PC with network and
+Python 3.11. See [models.md](models.md); in short:
+
 ```bash
-ARCH=aarch64 FRA_MODELS=./models ./build_appliance.sh          # -> out/*.run (~54 MB)
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/export_models.py --wide                # -> ./models/*.static.onnx
+```
+
+Then, on the PC:
+
+```bash
+ARCH=aarch64 FRA_MODELS=./models ./build_appliance.sh          # -> out/*.run (~89 MB with wheels)
 scp out/face-recognition-app-*-aarch64.run <ssh-host>:~
 ssh <ssh-host> 'sudo ./face-recognition-app-*-aarch64.run'
 ```

@@ -51,13 +51,27 @@ written as `<ssh-host>` (an alias from `~/.ssh/config`, see [docs/setup.md](docs
 
 ## Appliance install (no git, no rsync, no manual steps)
 
-`./build_appliance.sh` produces one self-extracting installer:
+The models must exist before the package can be built -- they are **not** in the repo and nothing
+downloads them automatically. One step, once, on a PC with network and Python 3.11 (see
+[docs/models.md](docs/models.md) for where the weights come from):
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python scripts/export_models.py --wide      # -> ./models/*.static.onnx (~38 MB)
+```
+
+Then the package. It **carries the models**, so the target box needs no network for them:
 
 ```bash
 ARCH=aarch64 FRA_MODELS=./models ./build_appliance.sh   # -> out/face-recognition-app-<ver>-aarch64.run
 scp out/face-recognition-app-<ver>-aarch64.run <ssh-host>:~
 ssh <ssh-host> 'sudo ./face-recognition-app-<ver>-aarch64.run'
 ```
+
+A `.run` is a **release artefact**: `build_appliance.sh` refuses to build on a commit that has no
+tag, because an artefact named after a bare commit cannot be identified later. Cut one with
+`./release.sh v0.1.1`, which tags, builds, verifies the package's own `BUILD-INFO` against HEAD,
+writes `SHA256SUMS` and publishes a GitHub release.
 
 The installer puts the code in `/opt/face-recognition-app/releases/<version>/` and points
 `current` at it, creates the venv with the system Python (`--system-site-packages`: OpenCV/numpy/
@@ -74,6 +88,20 @@ sudo /opt/face-recognition-app/current/deploy/rollback.sh --list
 sudo /opt/face-recognition-app/current/deploy/rollback.sh            # back to the previous release
 sudo /opt/face-recognition-app/current/deploy/rollback.sh --to <ver> # to a named one
 ```
+
+Identity data is never part of the package, so a fresh box has none. Putting it back is an
+explicit step:
+
+```bash
+sudo /opt/face-recognition-app/current/deploy/restore.sh --from ~/backup   # --dry-run to look
+```
+
+`restore.sh` writes `gallery.json`/`zone.json`/`sources.json` as 0600 owned by the service user,
+merges `metrics/` without replacing newer rows, keeps a box file that is newer than the backup
+(unless `--force`), restarts the service and then *polls* `/v1/health` instead of guessing -- a
+300-identity gallery takes ~9 s to load, which a fixed sleep reports as a failure. Moving data
+out of an older **checkout** instead is `deploy/migrate-existing.sh`, which stops on any
+difference between the two sides.
 
 A rollback swaps the symlink and restarts: no rebuild, no data touched. Two rollbacks trade
 places. Only the running release and the one it replaced are kept.
@@ -142,9 +170,22 @@ another page origin.
 
 | file | what |
 |---|---|
+| [docs/models.md](docs/models.md) | the three ONNX models: where the weights come from, how to export them, why they are not in the repo |
 | [docs/setup.md](docs/setup.md) | Jetson from scratch: versions, packages, venv, camera, doctor |
 | [docs/architecture.md](docs/architecture.md) | PC vs Jetson runners, the decode path, what stays where |
 | [docs/performance.md](docs/performance.md) | measured numbers, each with its condition |
 | [docs/troubleshooting.md](docs/troubleshooting.md) | the traps that cost real time |
 | [ds/README.md](ds/README.md) | the DeepStream/GStreamer frame path in this folder |
 | [client/README.md](client/README.md) | what the page ships and what it deliberately does not |
+
+## Tests
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+./tests/run_all.sh          # 4 always run; 2 skip without face images / the uniface package
+```
+
+The suite is offline by design: no GPU, no camera, no network, no personal data. Two tests need
+things that are deliberately absent from the repo -- face images (`YUZ_FIXTURES`, personal data)
+and the `uniface` package (PC-only, used to prove `facecore` matches it) -- and they print `SKIP`
+rather than fail. `python3 tests/<name>.py` runs one.

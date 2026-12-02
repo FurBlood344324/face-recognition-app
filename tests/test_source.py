@@ -5,8 +5,7 @@ Offline: no camera, no GStreamer, no network. Needs only cv2 (imported by source
     .venv/bin/python -I test_source.py
 """
 import os, sys, re, time
-HERE = os.path.dirname(os.path.abspath(__file__))
-sys.path.insert(0, HERE)
+import _bootstrap  # noqa: F401  (puts the project root on sys.path)
 
 # the env is read at import time by some helpers; keep a clean slate for the default checks
 for k in ("YUZ_DECODER", "YUZ_DS_SIZE", "FRA_DECODER", "FRA_DS_SIZE"):

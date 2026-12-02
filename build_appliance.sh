@@ -73,8 +73,17 @@ done
 MAKESELF_REF="${MAKESELF_REF:-release-2.7.1}"
 
 MODELS_DIR="${FRA_MODELS:-${YUZ_MODELS:-./models}}"
-for m in retinaface_mnet_v2.static.onnx arcface_mnet.static.onnx; do
-  [ -f "$MODELS_DIR/$m" ] || { echo "missing $MODELS_DIR/$m (run: python3 scripts/export_models.py)"; exit 1; }
+# The wide detector is not optional in practice: config.example.json sets det_wide=true, so a
+# package without it starts and then analyses every frame with the square detector -- a silent
+# accuracy loss rather than a visible failure. Require it.
+for m in retinaface_mnet_v2.static.onnx arcface_mnet.static.onnx retinaface_mnet_v2_640x384.static.onnx; do
+  [ -f "$MODELS_DIR/$m" ] || {
+    echo "missing $MODELS_DIR/$m" >&2
+    echo "the models are not in the repo; produce them once on a PC with network:" >&2
+    echo "    python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2
+    echo "    .venv/bin/python scripts/export_models.py --wide      # see docs/models.md" >&2
+    exit 1
+  }
 done
 if [ "$WITH_ENGINES" = 1 ] && [ ! -d engines ]; then
   echo "--with-engines given but ./engines is empty; build them first (./build_engines.sh)"; exit 1
@@ -90,7 +99,7 @@ echo "staging $APP $VERSION ($ARCH)"
 rsync -a --exclude __pycache__ --exclude .venv --exclude metrics --exclude engines \
       --exclude '*.engine' --exclude 'sources.json' --exclude 'gallery.json' --exclude 'zone.json' \
       --exclude images --exclude .git --exclude out --exclude .tools \
-      --exclude build_appliance.sh --exclude deploy.sh --exclude 'test_*.py' --exclude bench.py \
+      --exclude build_appliance.sh --exclude deploy.sh --exclude tests --exclude bench.py \
       ./ "$PKG/app/"
 rm -rf "$PKG/app/tests" 2>/dev/null || true
 cp -a "$MODELS_DIR"/*.onnx "$PKG/models/"
@@ -101,8 +110,10 @@ if [ "$WITH_ENGINES" = 1 ]; then
   install -d -m 0755 "$PKG/pad"
   cp -a pad/*.engine "$PKG/pad/" 2>/dev/null || true
 fi
+# every operator-facing script travels with the package: install, upgrade (rollback), data
+# restore, the one-time migration from an old checkout, and removal
 cp deploy/install.sh deploy/uninstall.sh deploy/migrate-existing.sh deploy/rollback.sh \
-   deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
+   deploy/restore.sh deploy/face-recognition-app.service "$PKG/deploy/" 2>/dev/null || true
 cp config.example.json "$PKG/deploy/config.example.json"
 cp LICENSE README.md requirements-jetson.txt "$PKG/"
 

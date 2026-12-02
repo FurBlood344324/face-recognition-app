@@ -10,6 +10,8 @@ import os
 
 import numpy as np
 
+import _bootstrap  # noqa: F401  (puts the project root on sys.path)
+
 from facecore.engine import FaceEngine, WIDE_RATIO
 from facecore.retinaface import anchors
 
