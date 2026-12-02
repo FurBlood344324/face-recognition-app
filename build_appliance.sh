@@ -5,16 +5,25 @@
 #   ./build_appliance.sh --with-engines      # bundle the TensorRT engines built on THIS box
 #                                            # (only valid for a box with the same GPU + TRT version)
 #
-# What the installer does on the target box (all of it with `sudo`):
-#   1. copy app/ + models/ to /opt/face-recognition-app
+# What the installer (deploy/install.sh) does on the target box, all of it with `sudo`:
+#   1. lay the code out under <prefix>/releases/<version>/ and point `current` at it
 #   2. create the venv with the system Python (--system-site-packages: OpenCV/numpy/TensorRT
-#      come from JetPack, never from pip)
-#   3. write /etc/face-recognition-app/config.json from config.example.json (only if absent)
-#   4. install the systemd unit, enable it, start it
-#   5. if engines/ is empty: build the TensorRT engines once (ExecStartPre; ~14 min on an NX)
+#      come from JetPack, never from pip); with --with-wheels pip needs no network at all
+#   3. write /etc/face-recognition-app/config.json, then re-pin its `paths` block every run
+#   4. if no engine is present: build the TensorRT ones now from this box's own ONNX sources
+#      (~14 min on an NX). These are bound to the board and the TensorRT build, so they are
+#      never shipped unless --with-engines matched BUILD-INFO.txt on the target.
+#      The unit's ExecStartPre only *checks* the engine exists -- a 14-minute ExecStartPre
+#      made `systemctl restart` hang, so the build is an install step, not a start step.
+#   5. install the systemd unit, enable it, start it, and prove /v1/health answers
+#
+# This script is the recipe; it runs on an ordinary machine (aarch64 payload, so ARCH=aarch64
+# cross-builds from x86). There is no CI job that produces a .run -- the artefact is built by
+# hand and the version in its name is `git describe --tags --always --dirty`.
 #
 # The build side needs: bash, tar, gzip, and makeself (auto-downloaded into .tools/ when absent).
-# The target side needs: JetPack 5.x (L4T R35), python3.8-venv, rsync.
+# The target side needs: JetPack 5.x (L4T R35) and python3.8-venv. rsync is optional (tar
+# fallback). With --with-wheels the install needs no network; without it, pip does.
 set -euo pipefail
 cd "$(dirname "$0")"
 
