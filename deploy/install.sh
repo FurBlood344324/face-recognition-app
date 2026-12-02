@@ -179,7 +179,7 @@ for entry in "$PREFIX"/*; do
   [ -e "$entry" ] || continue
   name="$(basename "$entry")"
   case "$name" in
-    releases|current|previous|models|engines|pad|metrics|.venv|VERSION|config.json) continue ;;
+    releases|current|previous|models|engines|pad|metrics|.venv|VERSION|BUILD-INFO|config.json) continue ;;
     gallery.json|sources.json|zone.json) continue ;;
   esac
   # only remove when the new release has its own copy of that name
@@ -200,6 +200,11 @@ done
 chown -R "$SERVICE_USER:$SERVICE_USER" "$PREFIX"
 # which release is on this box: without it a box cannot answer "what is running here"
 printf '%s\n' "$VERSION" > "$PREFIX/VERSION"
+# Carry the build provenance next to VERSION: "which sürüm runs here" and "which source built
+# it" are different questions, and only the first one is answerable from VERSION alone.
+if [ -f "$SRC/BUILD-INFO" ]; then
+  install -m 0644 "$SRC/BUILD-INFO" "$PREFIX/BUILD-INFO"
+fi
 say "code in releases/$VERSION, current -> releases/$VERSION"
 if [ -L "$PREFIX/previous" ]; then
   say "rollback would return to $(readlink "$PREFIX/previous")"

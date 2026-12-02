@@ -29,7 +29,17 @@ cd "$(dirname "$0")"
 
 APP="face-recognition-app"
 HERE="$(pwd)"
+# The artefact must say where it came from. `git describe` gives v0.1.0-3-gabc1234 when the
+# commit is past a tag, and a bare hash when nothing is tagged yet; BUILD-INFO.txt records the
+# rest (exact commit, dirty state, build time) so a box can always answer "what is running here
+# and which source produced it".
 VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)"
+GIT_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+GIT_DIRTY=no
+case "$(git describe --tags --always --dirty 2>/dev/null || true)" in
+  *-dirty) GIT_DIRTY=yes ;;
+esac
+GIT_TAG="$(git describe --tags --exact-match 2>/dev/null || echo none)"
 # the payload is pure Python + ONNX, so a build on a PC can target a Jetson;
 # set ARCH=aarch64 when cross-building, the installer names the file after it
 ARCH="${ARCH:-$(uname -m)}"
@@ -44,6 +54,9 @@ for arg in "$@"; do
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
+
+# makeself is pinned to a release tag, not to master (see the fetch below).
+MAKESELF_REF="${MAKESELF_REF:-release-2.7.1}"
 
 MODELS_DIR="${FRA_MODELS:-${YUZ_MODELS:-./models}}"
 for m in retinaface_mnet_v2.static.onnx arcface_mnet.static.onnx; do
@@ -102,6 +115,21 @@ if [ "$WITH_WHEELS" = 1 ]; then
 fi
 
 printf '%s\n' "$VERSION" > "$PKG/VERSION"
+# Provenance travels inside the package: without it a box can only say which string was in the
+# filename, not which source tree and which toolchain produced the artefact it is running.
+cat > "$PKG/BUILD-INFO" <<INFO
+version=$VERSION
+commit=$GIT_COMMIT
+tag=$GIT_TAG
+dirty=$GIT_DIRTY
+built_by=build_appliance.sh
+built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+host=$(uname -srm)
+python=$(python3 -V 2>&1 | awk '{print $2}')
+makeself=$MAKESELF_REF
+wheels=$([ "$WITH_WHEELS" = 1 ] && echo yes || echo no)
+engines=$([ "$WITH_ENGINES" = 1 ] && echo yes || echo no)
+INFO
 
 cat > "$PKG/.install-meta" <<META
 APP=$APP
@@ -118,11 +146,13 @@ if [ -z "$MAKESELF" ]; then
   MAKESELF="$TOOLS/makeself.sh"
   if [ ! -x "$MAKESELF" ] || [ ! -f "$TOOLS/makeself-header.sh" ]; then
     mkdir -p "$TOOLS"
-    echo "fetching makeself into .tools/ (script + header, it needs both)"
+    echo "fetching makeself $MAKESELF_REF into .tools/ (script + header, it needs both)"
+    # Pinned to a release, not master: an artefact built today must be reproducible tomorrow,
+    # and master can change the self-extractor between one build and the next.
     curl -fsSL -o "$TOOLS/makeself.sh" \
-      https://raw.githubusercontent.com/megastep/makeself/master/makeself.sh
+      "https://raw.githubusercontent.com/megastep/makeself/$MAKESELF_REF/makeself.sh"
     curl -fsSL -o "$TOOLS/makeself-header.sh" \
-      https://raw.githubusercontent.com/megastep/makeself/master/makeself-header.sh
+      "https://raw.githubusercontent.com/megastep/makeself/$MAKESELF_REF/makeself-header.sh"
     chmod +x "$MAKESELF"
   fi
 fi

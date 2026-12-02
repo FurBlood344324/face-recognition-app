@@ -32,7 +32,7 @@ fi
 if [ -d "$PREFIX" ]; then
   if ask "delete the program files in $PREFIX (keeps user data)?"; then
     # `releases/` holds code only; `.venv` is rebuilt on install, so neither is user data
-    for keep in gallery.json sources.json zone.json metrics engines models VERSION; do
+    for keep in gallery.json sources.json zone.json metrics engines models VERSION BUILD-INFO; do
       [ -e "$PREFIX/$keep" ] && mv "$PREFIX/$keep" "/tmp/${APP}-kept-$keep"
     done
     rm -rf "$PREFIX"
