@@ -40,6 +40,16 @@ fi
 if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
   die "$TAG already exists (releases are immutable: bump the version instead of moving a tag)"
 fi
+# main is protected by a pull request, but a tag can be cut from anything: a local branch with an
+# unpushed (or unmerged) commit would publish an artefact nobody reviewed and `main` does not
+# contain. The tag must be an ancestor-or-equal of main, and main must be what origin has.
+if ! git merge-base --is-ancestor HEAD main 2>/dev/null; then
+  die "HEAD is not on main -- a release is cut from main, after the pull request is merged"
+fi
+if [ "$(git rev-parse main)" != "$(git rev-parse origin/main 2>/dev/null || echo local)" ]; then
+  die "local main differs from origin/main -- pull (or push) so the release matches what CI tested"
+fi
+say "on $(git branch --show-current), main is in sync with origin"
 for m in retinaface_mnet_v2.static.onnx arcface_mnet.static.onnx; do
   [ -f "${FRA_MODELS:-./models}/$m" ] || die "missing ${FRA_MODELS:-./models}/$m (run: python3 scripts/export_models.py)"
 done
