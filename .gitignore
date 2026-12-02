@@ -21,3 +21,8 @@ out/
 .tools/
 # a per-box config (the installer writes /etc/face-recognition-app/config.json)
 config.json
+
+# Playwright / npm (only under tests/e2e; the Python project has no npm dependency)
+node_modules/
+test-results/
+playwright-report/
