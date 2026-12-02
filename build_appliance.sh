@@ -18,8 +18,10 @@
 #   5. install the systemd unit, enable it, start it, and prove /v1/health answers
 #
 # This script is the recipe; it runs on an ordinary machine (aarch64 payload, so ARCH=aarch64
-# cross-builds from x86). There is no CI job that produces a .run -- the artefact is built by
-# hand and the version in its name is `git describe --tags --always --dirty`.
+# cross-builds from x86). There is no CI job that produces a .run.
+#
+# It refuses to build on a commit that carries no tag: a .run is a release artefact, and one
+# named after a bare commit cannot be identified later. Cut releases with ./release.sh <tag>.
 #
 # The build side needs: bash, tar, gzip, and makeself (auto-downloaded into .tools/ when absent).
 # The target side needs: JetPack 5.x (L4T R35) and python3.8-venv. rsync is optional (tar
@@ -29,11 +31,23 @@ cd "$(dirname "$0")"
 
 APP="face-recognition-app"
 HERE="$(pwd)"
-# The artefact must say where it came from. `git describe` gives v0.1.0-3-gabc1234 when the
-# commit is past a tag, and a bare hash when nothing is tagged yet; BUILD-INFO.txt records the
-# rest (exact commit, dirty state, build time) so a box can always answer "what is running here
-# and which source produced it".
-VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0)"
+# A .run is only ever built for a release, so the version in its name is the tag itself.
+# `git describe` would give v0.1.0-3-gabc1234 or a bare commit hash for an untagged tree, and
+# those artefacts are unnameable later: nobody can tell what they contain or reproduce them.
+VERSION="$(git describe --tags --exact-match 2>/dev/null || true)"
+if [ -z "$VERSION" ]; then
+  cat >&2 <<'MSG'
+error: this build is not on a tag, so the artefact would have no release name.
+
+  A .run is a release artefact, not a build output: the version in its filename is what a box
+  reports in BUILD-INFO and what an operator quotes in a bug report. Refusing to produce one
+  that says "0c36d83" instead.
+
+  To cut a release:   ./release.sh v0.1.0
+  To just check the build:  ./release.sh v0.1.0-next --dry-run   (tags nothing, publishes nothing)
+MSG
+  exit 2
+fi
 GIT_COMMIT="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
 GIT_DIRTY=no
 case "$(git describe --tags --always --dirty 2>/dev/null || true)" in
