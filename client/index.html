@@ -689,7 +689,8 @@ async function analyze(source, sw, sh){
       if(box[2]-box[0] < 14 || box[3]-box[1] < 14) continue;
       const kps = [];
       f.kps.forEach(p => kps.push(p[0] * k, p[1] * k));
-      faces.push({bbox: box, kps, score: f.score, mode: 'align', emb: Float32Array.from(f.embedding)});
+      faces.push({bbox: box, kps, score: f.score, mode: 'align', emb: Float32Array.from(f.embedding),
+                  pad: f.pad === undefined ? null : f.pad});
     }
     faces.sort((p,q) => area(q.bbox) - area(p.bbox));
     return {faces, detMs: performance.now() - t0, recMs: 0};
@@ -878,7 +879,7 @@ async function trackFrame(source, sw, sh, template, pre){
       if(box[2]-box[0] < 14 || box[3]-box[1] < 14) continue;
       const kps = [];
       f.kps.forEach(p => kps.push(p[0] * k, p[1] * k));
-      found.push({bbox: box, kps, score: f.score, emb: Float32Array.from(f.embedding)});
+      found.push({bbox: box, kps, score: f.score, emb: Float32Array.from(f.embedding), pad: f.pad === undefined ? null : f.pad});
     }
     found.sort((p,q) => area(q.bbox) - area(p.bbox));
     /* zone: faces outside the polygon or too far are kept for the overlay, never tracked/embedded */
@@ -898,7 +899,7 @@ async function trackFrame(source, sw, sh, template, pre){
     if(f){
       if(TRACK.box){ TRACK.vx = f.bbox[0] - TRACK.box[0]; TRACK.vy = f.bbox[1] - TRACK.box[1]; }
       TRACK.box = f.bbox; TRACK.kps = f.kps; TRACK.score = f.score; TRACK.age = 0;
-      carriedEmb = f.emb;
+      carriedEmb = f.emb; row.pad = f.pad;   /* the service's p_live for THIS face (log 0378: it was dropped here) */
     } else {
       TRACK.box = null; TRACK.kps = null; TRACK.score = null; TRACK.best = null; TRACK.vx = 0; TRACK.vy = 0;
     }
@@ -2111,7 +2112,12 @@ async function clearState(){
 }
 
 /* ---------- gate decision (port of gallery.decide_visit) ---------- */
-function decideVisit(frames, allowed){
+const PAD_THR = 0.5;   /* liveness threshold (log 0353); written into every decision row */
+/* The service says its PAD engine is loaded: from then on a door decision without a score is
+   a broken path, not a missing feature (log 0378: two paths dropped the score and the door
+   opened on every photo). The browser-local engine has no PAD and stays as before. */
+function padRequired(){ return currentHw === 'backend' && !!(BE.info && BE.info.pad); }
+function decideVisit(frames, allowed, needPad){
   const votes = {};
   frames.forEach(f => { if(f.above) votes[f.name] = (votes[f.name] || 0) + 1; });
   let winner = null, count = 0;
@@ -2125,13 +2131,16 @@ function decideVisit(frames, allowed){
   if(allowed && allowed.indexOf(winner) === -1){
     return {decision:'deny', reason:'not_authorized', identity:winner, votes:count, n:frames.length, identified:true};
   }
-  /* Liveness gate (log 0353): the door opens only if the winner's frames look live.
-     MN3 p_live measured 0.73 on real visits vs 0.27-0.31 on photo attacks -> threshold 0.50.
-     Missing evidence (browser-local engine, pad model off) leaves the gate silent:
-     fail-open on no-evidence, fail-closed on a measured low score. */
+  /* Liveness gate (log 0353): the door opens only if the winner's frames look live (median
+     p_live >= PAD_THR). Missing evidence: when the service has PAD (needPad) the visit is
+     denied 'no_liveness' (fail-closed); without a PAD engine (browser-local) the gate is
+     silent as before. */
   const pads = frames.filter(f => f.name === winner && f.above && f.pad !== undefined && f.pad !== null)
                      .map(f => f.pad).sort((a, b) => a - b);
-  if(pads.length && pads[Math.floor(pads.length / 2)] < 0.5){
+  if(!pads.length && needPad){
+    return {decision:'deny', reason:'no_liveness', identity:winner, votes:count, n:frames.length, identified:true};
+  }
+  if(pads.length && pads[Math.floor(pads.length / 2)] < PAD_THR){
     return {decision:'deny', reason:'liveness', identity:winner, votes:count, n:frames.length, identified:true};
   }
   return {decision:'allow', reason:'majority', identity:winner, votes:count, n:frames.length, identified:true};
@@ -2410,6 +2419,7 @@ function decodeResult(m){
     const f = {score: dv.getFloat32(o, true)}; o += 4;
     f.bbox = [0, 1, 2, 3].map(j => dv.getFloat32(o + 4 * j, true)); o += 16;
     f.kps = [0, 1, 2, 3, 4].map(j => [dv.getFloat32(o + 8 * j, true), dv.getFloat32(o + 8 * j + 4, true)]); o += 40;
+    const pad = dv.getFloat32(o, true); o += 4; f.pad = Number.isNaN(pad) ? null : pad;   /* NaN = no score (wire.py) */
     const e = new Float32Array(512);
     for(let j = 0; j < 512; j++) e[j] = t[dv.getUint16(o + 2 * j, true)];
     o += 1024; f.embedding = e; r.faces.push(f);
@@ -2600,21 +2610,23 @@ function metricsFrame(row, snapSrc, vote){
     }, 'image/jpeg', 0.9);
   } catch(e) { METRICS.lost++; }
 }
-function metricsDecision(decision, door, rows, recMs){
+/* src: 'camera' (a live visit) or 'upload' ("Kare yükle"): both are labelable, analyses keep them apart */
+function metricsDecision(decision, door, rows, recMs, src){
   /* per visit: the top-k the visit actually saw (best score per name), the margin, the vote
      split - the identity-confusion pairs live here, not in the single best score */
   const per = {};
   rows.forEach(f => { if(f.name && (per[f.name] === undefined || f.score > per[f.name])) per[f.name] = f.score; });
   const ranked = Object.keys(per).map(n => ({name: n, score: Math.round(per[n] * 1000) / 1000}))
     .sort((a,b) => b.score - a.score).slice(0, 3);
-  const obj = {type:'decision', cam: SRC.name || 'browser', hw: currentHw,
+  const up = src === 'upload';
+  const obj = {type:'decision', src: up ? 'upload' : 'camera', cam: up ? 'upload' : (SRC.name || 'browser'), hw: currentHw,
     engine: BE.info ? BE.info.engine_id : null, door: door,
     decision: decision.decision, reason: decision.reason, identity: decision.identity,
     identified: decision.identified, votes: decision.votes, n: decision.n,
-    threshold: G.threshold, top: ranked,
+    threshold: G.threshold, pad_thr: PAD_THR, pad_required: padRequired(), top: ranked,
     margin: ranked.length > 1 ? Math.round((ranked[0].score - ranked[1].score) * 1000) / 1000 : null,
     above: rows.filter(f => f.above).length, names_seen: Object.keys(per).length,
-    decisionMs: PERF.decisionMs === null ? null : Math.round(PERF.decisionMs),
+    decisionMs: (up || PERF.decisionMs === null) ? null : Math.round(PERF.decisionMs),
     recMs: (recMs === null || recMs === undefined) ? null : Math.round(recMs),
     zone: ZONE.on ? {minH: ZONE.minH} : null};
   obj.ts = Date.now();
@@ -2657,12 +2669,12 @@ function consumeRow(row, door, snapSrc, sw, sh){
 
   const allowed = allowedFor(door);
   if(cam.frames.length >= 3){
-    const decision = decideVisit(cam.frames, allowed);
+    const decision = decideVisit(cam.frames, allowed, padRequired());
     const done = decision.decision === 'allow' || decision.reason !== 'no_majority' || cam.frames.length >= 5;
     if(done){ finishVisit(decision, door, sw, sh); return true; }
   }
   if(cam.frames.length >= 5){
-    finishVisit(decideVisit(cam.frames, allowed), door, sw, sh);
+    finishVisit(decideVisit(cam.frames, allowed, padRequired()), door, sw, sh);
     return true;
   }
   return false;
@@ -2733,6 +2745,7 @@ function showResult(decision, door, frames, recMs){
   else if(decision.reason === 'not_authorized') text = 'Kişi tanındı ama ' + door + ' kapısının listesinde değil. Yetki politikası reddetti, tanıma değil.';
   else if(decision.reason === 'no_majority') text = 'Karelerin çoğunluğu aynı kişide birleşmedi (çoğunluk yok).';
   else if(decision.reason === 'liveness') text = 'Kişi tanındı ama kareler canlı bir yüz gibi görünmüyor (fotoğraf/ekran şüphesi). Canlılık kapısı reddetti, tanıma değil.';
+  else if(decision.reason === 'no_liveness') text = 'Kişi tanındı ama canlılık skoru gelmedi. Servis canlılık modelini yüklü bildirdiği için kapı kanıtsız açılmadı.';
   else text = 'Hiçbir karede skor eşiği geçmedi: ya kişi kayıtlı değil ya da kareler zayıf.';
   explain.textContent = text;
   box.appendChild(explain);
@@ -2771,15 +2784,17 @@ function showResult(decision, door, frames, recMs){
        and a page reloaded after the decision has no live row to bind - the buttons go dark then,
        a ref-less feedback row is dead weight (seen live 2026-11-30) */
     const rowRef = METRICS.last ? METRICS.last.id : null;
+    const rowSrc = METRICS.last ? METRICS.last.src : null;
     fbNote.textContent = rowRef ? 'bu karar doğru muydu? → kutudaki metrik günlüğüne yazılır'
-                                 : 'karar satırı bu sayfada değil (yenilenmiş?) - etiket şimdi yazılamaz';
+                                 : 'bu kararın metrik satırı yok - etiket yazılamaz';
     const mk = (verdict, label) => {
       const b = document.createElement('button');
       b.className = 'btn ghost'; b.textContent = label; b.disabled = !rowRef;
       b.addEventListener('click', () => {
         metricsPost({type:'feedback', ref: rowRef, verdict: verdict,
           door: door, identity: decision.identity, reason: decision.reason,
-          decision: decision.decision, threshold: G.threshold, cam: SRC.name || 'browser'});
+          decision: decision.decision, threshold: G.threshold,
+          src: rowSrc, cam: rowSrc === 'upload' ? 'upload' : (SRC.name || 'browser')});
         fb.textContent = 'etiket kaydedildi: ' + verdict;
       });
       return b;
@@ -2815,12 +2830,15 @@ async function gateUploadedFiles(files){
     const face = res.faces[0];
     const best = bestMatch(face.emb);
     frames.push({name: best.name, score: best.score, above: best.score >= G.threshold,
+                 pad: face.pad === undefined ? null : face.pad,
                  thumb: snapshot(bmp, face, bmp.width, bmp.height)});
     if(bmp.close) bmp.close();
   }
   if(!frames.length){ hud('yüz yok', 'yüklenen karelerde yüz bulunamadı'); return; }
-  const decision = decideVisit(frames, allowedFor(door));
-  METRICS.last = null;   /* no live decision row backs feedback on uploaded files */
+  const decision = decideVisit(frames, allowedFor(door), padRequired());
+  /* an uploaded decision gets its own row too (src 'upload'), so the label buttons have a row to bind;
+     without it they went dark with a misleading 'page reloaded?' note */
+  metricsDecision(decision, door, frames, null, 'upload');
   $('#stage').classList.add('hidden');
   hud('karar verildi', decision.decision.toUpperCase() + ' · ' + decision.reason);
   showResult(decision, door, frames);

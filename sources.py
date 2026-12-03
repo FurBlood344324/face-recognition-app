@@ -34,6 +34,12 @@ def _decode(data):
     return app._decode(data)
 
 
+def _add_pad(frame, faces):
+    """the liveness score /v1/analyze gives: without it the door's liveness gate has no evidence (log 0378)"""
+    import app
+    return app.add_pad(frame, faces)
+
+
 # ---- camera sources (RTSP pulled by the service, frames polled by the page) ----
 SOURCES = source.load()
 
@@ -119,6 +125,7 @@ def source_analyze(name: str, after: int = 0, threshold: float = 0.5, fmt: str =
         raise HTTPException(503, s.error or "no frame yet (the stream is opening, retry in a second)")
     frame, fid, size, waited, ts = got
     faces, ms = _state()["engine"].analyze(frame, threshold)
+    _add_pad(frame, faces)
     r = _result(fid, size, faces, ms, waited, ts)
     if fmt == "bin":
         return Response(wire.pack_result(r), media_type="application/octet-stream")
@@ -156,6 +163,7 @@ async def source_stream(name: str, request: Request, threshold: float = 0.5, fmt
                 continue
             after = fid
             faces, ms = _state()["engine"].analyze(frame, threshold)
+            _add_pad(frame, faces)
             r = _result(fid, size, faces, ms, waited, ts)
             msg = wire.message(wire.pack_result(r)) if fmt == "bin" else _json(r) + b"\n"
             loop.call_soon_threadsafe(put, msg)

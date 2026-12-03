@@ -244,15 +244,23 @@ def embed(image: UploadFile = File(...), kps: str = Form(...)):
     return {"embedding": STATE["engine"].embed(img, pts).tolist(), "ms": (time.perf_counter() - t0) * 1000.0}
 
 
+def add_pad(img, faces):
+    """p_live per face (log 0353), in place; None only when the crop is unusable. Every analyze
+    route calls this: a route that skips it leaves the door's liveness gate without evidence
+    (log 0378: the camera routes did, the live door never saw a score)."""
+    pad = STATE.get("pad")
+    if pad is not None:
+        for f in faces:
+            f["pad"] = pad.score(img, f["bbox"])
+    return faces
+
+
 @app.post("/v1/analyze")
 def analyze(image: UploadFile = File(...), threshold: float = Form(0.5)):
     """detect + embed every face in one round trip (what a camera loop wants)."""
     img = _decode(image.file.read())
     faces, ms = STATE["engine"].analyze(img, threshold)
-    pad = STATE.get("pad")
-    if pad is not None:
-        for f in faces:  # p_live per face (log 0353); None only when the crop is unusable
-            f["pad"] = pad.score(img, f["bbox"])
+    add_pad(img, faces)
     return {"width": img.shape[1], "height": img.shape[0], "faces": faces, "ms": ms}
 
 
@@ -384,12 +392,16 @@ METRICS_MAX_B = 16 * 1024
 def metrics_add(row: dict = Body(...)):
     """Append one JSON line to metrics/metrics-YYYY-MM-DD.jsonl (the box's local date).
 
-    `row` is stored verbatim; the service neither reads nor interprets it (analysis is jq/python on
-    the box). A non-dict is 422, a row over METRICS_MAX_B is 413 - a client that grows a row
-    beyond that has a bug, not a bigger metric.
+    `row` is stored verbatim, plus one field the server owns: `rx_ts`, the box's receive time in
+    ms. The page's own `ts` is the browser clock, the PAD trial stamps (scripts/pad_session.py)
+    are posted from the box; rx_ts puts both on one clock so a decision falls in the right
+    attempt window (trials.py). A client-sent rx_ts is overwritten. The service does not
+    interpret the row otherwise (analysis is jq/python on the box). A non-dict is 422, a row
+    over METRICS_MAX_B is 413 - a client that grows a row beyond that has a bug, not a bigger metric.
     """
     if not isinstance(row, dict):
         raise HTTPException(422, "row must be a JSON object")
+    row["rx_ts"] = int(time.time() * 1000)
     try:
         line = json.dumps(row, ensure_ascii=False, allow_nan=False)
     except ValueError as e:

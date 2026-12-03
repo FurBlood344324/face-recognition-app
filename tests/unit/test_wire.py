@@ -11,7 +11,7 @@ def face(i):
     e = rng.randn(512).astype(np.float32)
     e /= np.linalg.norm(e)
     return {"score": 0.9 - i * 0.1, "bbox": [10.5, 20.25, 110.0, 150.5], "kps": [[30.0 + j, 40.5 + j] for j in range(5)],
-            "embedding": e.tolist()}
+            "embedding": e.tolist(), "pad": [0.875, None][i]}
 
 
 r = {"frame_id": 123456, "width": 640, "height": 360, "ts": 1789876543.123456, "ms": 29.5, "faces": [face(0), face(1)]}
@@ -25,6 +25,7 @@ for a, c in zip(r["faces"], u["faces"]):
     ea = np.asarray(a["embedding"], np.float32)
     assert float(ea.dot(c["embedding"]) / np.linalg.norm(c["embedding"])) > 0.99999      # f16 drift stays tiny
     assert np.abs(c["embedding"] - ea).max() < 1e-3
+assert u["faces"][0]["pad"] == 0.875 and u["faces"][1]["pad"] is None      # NaN on the wire = no score
 assert wire.unpack_result(wire.pack_result(dict(r, faces=[])))["faces"] == []
 try:
     wire.unpack_result(b + b"x")

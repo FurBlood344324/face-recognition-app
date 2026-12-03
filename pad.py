@@ -5,14 +5,17 @@ Source: kprokofi/light-weight-face-anti-spoofing (MIT), snapshot "anti-spoof-mn3
 (Google Drive, Oct 2020; upconverted to a TRT fp16 engine on the box, ~2.1 ms/frame).
 README metrics: CelebA-Spoof AUC 0.998 / ACER 3.8% - but the paper number never gates our
 door: the threshold is measured on THIS rig's frames (scripts/pad_probe.py over
-metrics/frames/). Separation measured 2026-11-30 (log 0353): live visits 0.73, photo
-attacks 0.27-0.31 -> door threshold 0.50.
+metrics/frames/). Threshold 0.50 since 2026-11-30 (log 0353). The "0.73 live vs 0.27-0.31
+photo" separation quoted there was a double-softmax artifact (log 0378): sigma(2p-1) squeezes
+every p into 0.269..0.731. 0.5 maps to 0.5 on both scales, so no door decision changed.
 
 Contract, from the upstream demo pipeline (demo_tools/wrapers.py + configs/config.py):
   input  (1,3,128,128) float32: crop the detector box EXACTLY (no extra margin),
          resize 128x128 INTER_CUBIC, BGR->RGB, /255, (x-mean)/std with
          mean [0.5931,0.4690,0.4229], std [0.2471,0.2214,0.2157]
-  output (1,2) logits [real, spoof]; p_live = softmax[0]
+  output (1,2) [real, spoof]. The exported graph ENDS in Softmax (node Softmax_440): the
+         output is already a probability. p_live() softmaxes only when it is not one
+         (a logits-exported engine), never twice.
 
 Dead-end lesson (log 0353): MiniVision's Silent-Face-Anti-Spoofing open weights
 (2.7_80x80_MiniFASNetV2 + V1SE, sha-verified, upstream pipeline reproduced bit-for-bit)
@@ -30,6 +33,15 @@ STD = np.array([0.2471, 0.2214, 0.2157]).reshape(3, 1, 1)
 def _softmax(x):
     e = np.exp(x - x.max())
     return e / e.sum()
+
+
+def p_live(out):
+    """(2,) model output -> P(real). Already a distribution (in [0,1], sums to 1) -> taken as is;
+    otherwise treated as logits. Softmax twice would squeeze p into sigma(2p-1) (log 0378)."""
+    out = np.asarray(out, dtype=np.float64).reshape(-1)
+    if out.min() >= 0.0 and out.max() <= 1.0 and abs(out.sum() - 1.0) < 1e-2:   # fp16 engine: sum ~1 +- 1e-3
+        return float(out[0])
+    return float(_softmax(out)[0])
 
 
 class PadRunner:
@@ -64,4 +76,4 @@ class PadRunner:
         out = np.asarray(self.run(x)).reshape(-1)
         if out.size != 2:
             return None
-        return float(_softmax(out)[0])
+        return p_live(out)
