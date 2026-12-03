@@ -147,24 +147,26 @@ class TestUnitFile(unittest.TestCase):
     def setUp(self):
         self.text = read(ROOT / "deploy" / "face-recognition-app.service")
 
-    def test_readwrite_paths_tolerate_missing_identity_files(self):
-        """A clean box has no gallery.json or zone.json yet.
+    def test_atomically_written_files_are_not_bind_mounted(self):
+        """gallery.json and zone.json are saved as tmp + rename over the old file.
 
-        systemd fails the entire unit with 226/NAMESPACE when ReadWritePaths names a path that
-        does not exist and carries no "-" prefix, so ExecStart never runs. That is exactly what
-        happened on the 2026-12-02 rehearsal: the service crash-looped with
-        "/run/systemd/unit-root/opt/face-recognition-app/gallery.json: No such file or directory".
+        A file-level ReadWritePaths entry makes systemd bind-mount that file onto itself, and a
+        rename onto a mount point fails with EBUSY. That is what happened from 2026-12-02 on:
+        every POST /v1/gallery and /v1/zone returned 500 ("Device or resource busy:
+        gallery.json.tmp -> gallery.json"), the page swallowed it, and a deleted identity came
+        back on reload (log 0384). Only directories may be listed.
         """
+        tokens = []
         for line in self.text.splitlines():
-            if not line.startswith("ReadWritePaths=") and not line.startswith(" "):
-                continue
-            for token in line.split():
-                if token.endswith(("gallery.json", "zone.json")):
-                    self.assertTrue(
-                        token.startswith("-") or token.startswith("ReadWritePaths=-"),
-                        "%r must carry a '-' prefix: the file does not exist on a clean "
-                        "install and an unprefixed missing path kills the unit with "
-                        "226/NAMESPACE" % token)
+            if line.startswith("ReadWritePaths=") or (tokens and line.startswith(" ")):
+                tokens += line.replace("ReadWritePaths=", "").replace("\\", " ").split()
+        self.assertTrue(tokens, "ReadWritePaths= not found")
+        for token in tokens:
+            self.assertFalse(token.lstrip("-").endswith(".json"),
+                             "%r is a file: a bind-mounted file cannot be replaced by rename "
+                             "(EBUSY), list its directory or nothing" % token)
+        self.assertIn("ProtectSystem=full", self.text,
+                      "the prefix stays writable only under ProtectSystem=full, not strict")
 
 
 class TestSharedLeaves(unittest.TestCase):

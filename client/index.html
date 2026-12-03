@@ -2060,7 +2060,8 @@ function galleryPush(payload){
   fetch(BE.url.replace(/\/+$/, '') + '/v1/gallery', {method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify({set: currentSet, version: payload.version, payload: slim})})
     .then(r => { if(!r.ok) throw new Error('HTTP ' + r.status); })
-    .catch(() => {});
+    /* loud, not silent: a swallowed 500 here let a deleted identity come back on reload (log 0384) */
+    .catch(e => { say('GALERİ KUTUYA KAYDEDİLEMEDİ (' + String(e.message || e) + '): bu değişiklik kalıcı değil, sayfa yenilenince geri gelir'); });
 }
 async function saveState(){
   G.version = Date.now();               /* every mutation bumps the version: the server keeps a stale tab honest */

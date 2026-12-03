@@ -46,13 +46,13 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
 ProtectHome=read-only
-# the service writes only these trees; sources.json/gallery.json are read-only to it.
 # pad/ is here because the first boot writes pad/antispoof_mn3.<prec>.engine there too.
-# A leading "-" means "fine if it is not there yet": on a clean install gallery.json and
-# zone.json do not exist, and an unprefixed missing path makes systemd fail the whole unit with
-# 226/NAMESPACE before ExecStart ever runs.
-ReadWritePaths=@PREFIX@/metrics @PREFIX@/engines @PREFIX@/pad \
-               -@PREFIX@/gallery.json -@PREFIX@/zone.json
+# gallery.json and zone.json are NOT listed, on purpose: they are written atomically (tmp file in
+# @PREFIX@, then rename over the old file). A file-level ReadWritePaths entry bind-mounts the file
+# onto itself in the service's namespace, and a rename onto a mount point fails with EBUSY: every
+# gallery and zone save returned 500 from 2026-12-02 on (log 0384). ProtectSystem=full leaves
+# @PREFIX@ itself writable, so the two files need no entry at all.
+ReadWritePaths=@PREFIX@/metrics @PREFIX@/engines @PREFIX@/pad
 
 [Install]
 WantedBy=multi-user.target
