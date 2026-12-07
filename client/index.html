@@ -2152,9 +2152,13 @@ function decideVisit(frames, allowed, needPad){
 /* Liveness window (log 0405): PAD is unreliable frame by frame (0398: ~20% of a live person's
    frames fall below 0.5, in clusters), so once the identity is settled and only the liveness gate
    is left, the visit keeps collecting frames until LIVE_WINDOW_MS of face time has passed and the
-   median is taken over that whole window. Identity denies stay fast; the cap bounds memory. */
+   median is taken over that whole window. Identity denies stay fast. The window is time, not a
+   frame count: at the box's ~20 fps a 60-frame cap closed it at ~3 s (log 0405), and a count
+   moves with the stream rate. LIVE_MAX_FRAMES is only a runaway guard above 5 s at 20 fps;
+   thumbnails are cut for the first THUMB_KEEP frames only, so a long window costs no canvases. */
 const LIVE_WINDOW_MS = 5000;
-const LIVE_MAX_FRAMES = 60;
+const LIVE_MAX_FRAMES = 150;
+const THUMB_KEEP = 8;
 function liveWindowOver(){
   return cam.recStart !== null && performance.now() - cam.recStart >= LIVE_WINDOW_MS;
 }
@@ -2679,7 +2683,7 @@ function consumeRow(row, door, snapSrc, sw, sh){
   const above = row.det && row.score >= G.threshold;
   cam.frames.push({name: row.name, score: row.score, above: above === true, coasted: !row.det,
                    pad: row.pad === undefined ? null : row.pad,
-                   thumb: snapshot(snapSrc, {bbox: row.box}, sw, sh)});
+                   thumb: cam.frames.length < THUMB_KEEP ? snapshot(snapSrc, {bbox: row.box}, sw, sh) : null});
   metricsFrame(row, snapSrc, metricsVote(row, door, sw, sh));
   cam.last = {best: {name: row.name, score: row.score}, face: {bbox: row.box},
               detMs: row.det_ms, recMs: row.align_embed};
@@ -2790,6 +2794,7 @@ function showResult(decision, door, frames, recMs){
     const thumbs = document.createElement('div');
     thumbs.className = 'thumbs';
     frames.forEach((f, i) => {
+      if(!f.thumb) return;   /* only the first THUMB_KEEP frames of a long liveness window carry one */
       const d = document.createElement('div');
       d.className = 'thumb';
       d.appendChild(f.thumb);
