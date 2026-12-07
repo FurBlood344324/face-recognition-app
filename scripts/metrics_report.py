@@ -10,11 +10,16 @@ Reads the rows the page wrote through POST /v1/metrics (decision always, vote be
      a recognition-time quality gate (recon gap #2: measure first, then build);
   4) identity confusion: decision rows with names_seen > 1, top-3 + margin;
   5) feedback verdicts joined back to decisions — wrong-accept (verdict=wrong on allow) is
-     the headline failure rate; person-wise false-reject lists the chronically rejected.
+     the headline failure rate; person-wise false-reject lists the chronically rejected;
+  6) liveness (log 0405): the window median `pad_med` of every visit that reached the liveness
+     gate, split by what the operator's label says the visit was (live person / attack), the
+     false-reject and false-accept counts of the gate, and how many medians sat near the
+     threshold. Names are not printed in this section.
 
 The rows carry identity names: run this ON THE BOX (the metrics dir never leaves it).
 
 Usage:  .venv/bin/python scripts/metrics_report.py [--dir ./metrics] [--day YYYY-MM-DD]
+        .venv/bin/python scripts/metrics_report.py --days 7          # sections over the last 7 day files
         .venv/bin/python scripts/metrics_report.py --prune-days 90   # deletes older day files
 """
 import argparse
@@ -45,6 +50,51 @@ def load_day(mdir, day=None):
     return day, rows
 
 
+def load_days(mdir, n):
+    """the last n day files merged (a weekly report); returns ('first..last', rows)"""
+    files = sorted(mdir.glob("metrics-*.jsonl"))[-n:]
+    if not files:
+        sys.exit("metrics dosyası yok: %s" % mdir)
+    rows = []
+    for p in files:
+        rows += load_day(mdir, p.name[len("metrics-"):-len(".jsonl")])[1]
+    days = [p.name[len("metrics-"):-len(".jsonl")] for p in files]
+    return "%s..%s" % (days[0], days[-1]), rows
+
+
+PAD_THR = 0.5
+NEAR = (0.3, 0.7)   # a window median this close to the threshold is a coin toss, not a decision
+
+
+def liveness_summary(decs, fbs):
+    """Decisions that reached the liveness gate (allow, or deny 'liveness') with a pad_med, joined
+    to the last label for that decision. The label tells what the visit really was:
+      allow + correct  -> live person, passed        deny liveness + wrong   -> live person, rejected
+      deny liveness + correct -> attack, stopped     allow + wrong           -> ambiguous: an attack let
+    through OR a wrong identity; counted as `allow_wrong`, never silently as a liveness miss."""
+    last = {}
+    for f in fbs:
+        last[f.get("ref")] = f
+    out = {"n": 0, "unlabelled": 0, "live_pass": [], "live_reject": [], "attack_stop": [],
+           "allow_wrong": [], "near": 0, "window_s": []}
+    for d in decs:
+        pm = d.get("pad_med")
+        if pm is None or not (d.get("decision") == "allow" or d.get("reason") == "liveness"):
+            continue
+        out["n"] += 1
+        if NEAR[0] <= pm <= NEAR[1]:
+            out["near"] += 1
+        f = last.get(d.get("id"))
+        v = f.get("verdict") if f else None
+        if v is None:
+            out["unlabelled"] += 1
+        elif d.get("decision") == "allow":
+            out["live_pass" if v == "correct" else "allow_wrong"].append(pm)
+        else:
+            out["attack_stop" if v == "correct" else "live_reject"].append(pm)
+    return out
+
+
 def med(xs):
     xs = [x for x in xs if x is not None]
     return float(np.median(xs)) if xs else None
@@ -72,6 +122,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", default=str(Path(__file__).resolve().parents[1] / "metrics"))
     ap.add_argument("--day", default=None)
+    ap.add_argument("--days", type=int, default=None, help="son N gün dosyasını birleştir (haftalık rapor)")
     ap.add_argument("--prune-days", type=int, default=None,
                     help="bu sayıdan eski metrics-*.jsonl dosyalarını siler (saklama süresi düğmesi)")
     args = ap.parse_args()
@@ -97,7 +148,7 @@ def main():
         if not args.day:
             return
 
-    day, rows = load_day(mdir, args.day)
+    day, rows = load_days(mdir, args.days) if args.days else load_day(mdir, args.day)
     votes = [r for r in rows if r.get("type") == "vote"]
     decs = [r for r in rows if r.get("type") == "decision"]
     fbs = [r for r in rows if r.get("type") == "feedback"]
@@ -108,7 +159,7 @@ def main():
         last_fb[f.get("ref")] = f
     fbs = list(last_fb.values())
     fdir = mdir / "frames" / day
-    nfr = len(list(fdir.iterdir())) if fdir.is_dir() else 0
+    nfr = len(list(fdir.iterdir())) if fdir.is_dir() else 0   # a merged range has no frames dir: 0
     print("== %s · %d satır (oy %d · karar %d · etiket %d)%s"
           % (day, len(rows), len(votes), len(decs), len(fbs),
              " · %d debug karesi" % nfr if nfr else ""))
@@ -175,6 +226,22 @@ def main():
         nr = sum(1 for x in ds if x == "deny")
         if ds.count("deny") and len(ds) >= 2:
             print("kişi: %-12s %d/%d red" % (name, nr, len(ds)))
+
+    # 6) canlılık kapısı (log 0405): pencere medyanı, etikete göre; isim basılmaz
+    L = liveness_summary(decs, fbs)
+    if L["n"]:
+        def rng(xs):
+            return "n=%d" % len(xs) + (" · medyan %.3f · min %.3f · max %.3f" % (med(xs), min(xs), max(xs)) if xs else "")
+        print("canlılık kapısı: %d karar (pad_med'li) · etiketsiz %d · eşiğe yakın (%.1f-%.1f) %d"
+              % (L["n"], L["unlabelled"], NEAR[0], NEAR[1], L["near"]))
+        print("  gerçek, geçti        :", rng(L["live_pass"]))
+        print("  gerçek, REDDEDİLDİ   :", rng(L["live_reject"]))
+        print("  saldırı, durduruldu  :", rng(L["attack_stop"]))
+        if L["allow_wrong"]:
+            print("  ⚠ açıldı ama yanlış   :", rng(L["allow_wrong"]), "(saldırı geçti YA DA yanlış kimlik; satıra bak)")
+        live = len(L["live_pass"]) + len(L["live_reject"])
+        if live:
+            print("  canlılık yanlış ret: %d/%d" % (len(L["live_reject"]), live))
 
 
 if __name__ == "__main__":
