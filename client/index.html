@@ -757,7 +757,7 @@ window.__loop = {refresh: refreshSource, source: camSource, reset: resetTrack,
     try { return trackFrame(s, sw, sh, t, pre); } finally { ZONE.on = z; }
   },
   /* test hooks: run the camera loop without the gallery gate; meas = the 60 s measurement's start/finish */
-  run: (door) => { cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null; startLoop(door || 'main'); },
+  run: (door) => { cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null; cam.liveWait = false; startLoop(door || 'main'); },
   stop: () => stopCamera(), meas: (s) => meaStart(s), measEnd: () => meaFinish()};
 
 /* ---------- capture strategy: detect every k frames, embed every m ----------
@@ -2141,10 +2141,22 @@ function decideVisit(frames, allowed, needPad){
   if(!pads.length && needPad){
     return {decision:'deny', reason:'no_liveness', identity:winner, votes:count, n:frames.length, identified:true};
   }
-  if(pads.length && pads[Math.floor(pads.length / 2)] < PAD_THR){
-    return {decision:'deny', reason:'liveness', identity:winner, votes:count, n:frames.length, identified:true};
+  const padMed = pads.length ? pads[Math.floor(pads.length / 2)] : null;
+  if(padMed !== null && padMed < PAD_THR){
+    return {decision:'deny', reason:'liveness', identity:winner, votes:count, n:frames.length, identified:true,
+            pad_med: padMed, pad_n: pads.length};
   }
-  return {decision:'allow', reason:'majority', identity:winner, votes:count, n:frames.length, identified:true};
+  return {decision:'allow', reason:'majority', identity:winner, votes:count, n:frames.length, identified:true,
+          pad_med: padMed, pad_n: pads.length};
+}
+/* Liveness window (log 0405): PAD is unreliable frame by frame (0398: ~20% of a live person's
+   frames fall below 0.5, in clusters), so once the identity is settled and only the liveness gate
+   is left, the visit keeps collecting frames until LIVE_WINDOW_MS of face time has passed and the
+   median is taken over that whole window. Identity denies stay fast; the cap bounds memory. */
+const LIVE_WINDOW_MS = 5000;
+const LIVE_MAX_FRAMES = 60;
+function liveWindowOver(){
+  return cam.recStart !== null && performance.now() - cam.recStart >= LIVE_WINDOW_MS;
 }
 function bestMatch(emb){
   /* threshold below any cosine: we want the best row and its score either way,
@@ -2155,7 +2167,7 @@ function bestMatch(emb){
 }
 
 /* ---------- camera and the result card ---------- */
-const cam = {running:false, stream:null, frames:[], start:0, recStart:null, timer:null, last:null};
+const cam = {running:false, stream:null, frames:[], start:0, recStart:null, timer:null, last:null, liveWait:false};
 
 function hud(state, detail){
   const s = $('#hudState'), d = $('#hudDetail');
@@ -2228,7 +2240,7 @@ async function startCamera(){
       $('#video').classList.add('hidden'); $('#srcCanvas').classList.remove('hidden');
       $('#idle').classList.add('hidden');
       $('#stage').classList.remove('hidden');
-      cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null;
+      cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null; cam.liveWait = false;
       hud('yüz aranıyor', 'kapı: ' + door + ' · eşik ' + fmt(G.threshold) + ' · kaynak ' + SRC.name);
       startLoop(door);
     } catch(e){ hud('kaynak açılamadı', String(e.message || e)); SRC.name = ''; }
@@ -2250,7 +2262,7 @@ async function startCamera(){
     await v.play();
     $('#idle').classList.add('hidden');
     $('#stage').classList.remove('hidden');
-    cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null;
+    cam.running = true; cam.frames = []; cam.start = performance.now(); cam.recStart = null; cam.last = null; cam.liveWait = false;
     hud('yüz aranıyor', 'kapı: ' + door + ' · eşik ' + fmt(G.threshold));
     loopCamera(door);
   } catch(e){
@@ -2625,6 +2637,8 @@ function metricsDecision(decision, door, rows, recMs, src){
     decision: decision.decision, reason: decision.reason, identity: decision.identity,
     identified: decision.identified, votes: decision.votes, n: decision.n,
     threshold: G.threshold, pad_thr: PAD_THR, pad_required: padRequired(), top: ranked,
+    pad_med: decision.pad_med === undefined ? null : decision.pad_med, pad_n: decision.pad_n === undefined ? null : decision.pad_n,
+    live_window_ms: up ? null : LIVE_WINDOW_MS,
     margin: ranked.length > 1 ? Math.round((ranked[0].score - ranked[1].score) * 1000) / 1000 : null,
     above: rows.filter(f => f.above).length, names_seen: Object.keys(per).length,
     decisionMs: (up || PERF.decisionMs === null) ? null : Math.round(PERF.decisionMs),
@@ -2644,6 +2658,11 @@ function consumeRow(row, door, snapSrc, sw, sh){
   drawOverlay(row.box ? [{bbox: row.box, label: row.emb ? row.name + ' ' + fmt(row.score) : ''}] : [], sw, sh, row.blocked);
   if(!row.emb){
     if(MEAS.on) meaTick(row, performance.now());
+    /* the face left during the liveness window: decide on what was collected, do not hang */
+    if(cam.liveWait && liveWindowOver()){
+      finishVisit(decideVisit(cam.frames, allowedFor(door), padRequired()), door, sw, sh);
+      return true;
+    }
     const what = row.box ? 'yüz var, bu kare tanımaya gelmedi'
       : ((row.blocked && row.blocked.length) ? 'yüz var ama ' + row.blocked.map(f => f.why === 'uzak' ? 'uzak' : 'zone dışı').join(', ') + ' · tanınmaz' : 'karede yüz yok');
     hud('yüz aranıyor', elapsed + ' s · ' + what + ' · kare ' + Math.round(row.total) + ' ms');
@@ -2664,13 +2683,28 @@ function consumeRow(row, door, snapSrc, sw, sh){
   metricsFrame(row, snapSrc, metricsVote(row, door, sw, sh));
   cam.last = {best: {name: row.name, score: row.score}, face: {bbox: row.box},
               detMs: row.det_ms, recMs: row.align_embed};
-  hud('kimlik bakılıyor', 'kare ' + cam.frames.length + '/5 · en iyi ' + row.name + ' ' + fmt(row.score) +
+  hud(cam.liveWait ? 'canlılık bakılıyor' : 'kimlik bakılıyor',
+      (cam.liveWait ? Math.max(0, Math.ceil((LIVE_WINDOW_MS - (performance.now() - cam.recStart)) / 1000)) + ' sn kaldı · kare ' + cam.frames.length
+                    : 'kare ' + cam.frames.length + '/5') + ' · en iyi ' + row.name + ' ' + fmt(row.score) +
       ' · eşik ' + fmt(G.threshold) + (above ? ' · <b>eşiği geçti</b>' : ' · eşiğin altında') +
       (row.det ? '' : ' · iz (tespit yok, oy yok)'));
 
   const allowed = allowedFor(door);
+  if(cam.liveWait){
+    if(liveWindowOver() || cam.frames.length >= LIVE_MAX_FRAMES){
+      finishVisit(decideVisit(cam.frames, allowed, padRequired()), door, sw, sh);
+      return true;
+    }
+    return false;
+  }
   if(cam.frames.length >= 3){
     const decision = decideVisit(cam.frames, allowed, padRequired());
+    /* identity settled, only liveness left: wait for the window instead of 3 votes (log 0405) */
+    if(padRequired() && (decision.decision === 'allow' || decision.reason === 'liveness')){
+      cam.liveWait = true;
+      if(liveWindowOver()){ finishVisit(decision, door, sw, sh); return true; }
+      return false;
+    }
     const done = decision.decision === 'allow' || decision.reason !== 'no_majority' || cam.frames.length >= 5;
     if(done){ finishVisit(decision, door, sw, sh); return true; }
   }
@@ -2694,6 +2728,7 @@ function finishVisit(decision, door, sw, sh){
   metricsDecision(decision, door, cam.frames, recMs);
   showResult(decision, door, cam.frames, recMs);
   cam.frames = [];
+  cam.liveWait = false;
 }
 
 function showResult(decision, door, frames, recMs){
