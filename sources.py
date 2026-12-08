@@ -17,6 +17,7 @@ import time
 from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import StreamingResponse
 
+import padcap
 import source
 import wire
 
@@ -126,6 +127,7 @@ def source_analyze(name: str, after: int = 0, threshold: float = 0.5, fmt: str =
     frame, fid, size, waited, ts = got
     faces, ms = _state()["engine"].analyze(frame, threshold)
     _add_pad(frame, faces)
+    padcap.maybe_save(frame, faces, name, fid, ts)
     r = _result(fid, size, faces, ms, waited, ts)
     if fmt == "bin":
         return Response(wire.pack_result(r), media_type="application/octet-stream")
@@ -164,6 +166,7 @@ async def source_stream(name: str, request: Request, threshold: float = 0.5, fmt
             after = fid
             faces, ms = _state()["engine"].analyze(frame, threshold)
             _add_pad(frame, faces)
+            padcap.maybe_save(frame, faces, name, fid, ts)
             r = _result(fid, size, faces, ms, waited, ts)
             msg = wire.message(wire.pack_result(r)) if fmt == "bin" else _json(r) + b"\n"
             loop.call_soon_threadsafe(put, msg)

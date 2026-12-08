@@ -115,6 +115,16 @@ class TestEveryRouteIsCallable(unittest.TestCase):
         r = self.client.post("/v1/gallery", json={"set": "nope"})
         self.assertEqual(r.status_code, 422, r.text[:200])
 
+    def test_padcap_is_off_and_validates(self):
+        r = self.client.get("/v1/padcap")
+        self.assertEqual(r.status_code, 200, r.text[:200])
+        self.assertFalse(r.json()["on"])
+        r = self.client.post("/v1/padcap", json={"minutes": "x"})
+        self.assertEqual(r.status_code, 422, r.text[:200])
+        r = self.client.post("/v1/padcap", json={"minutes": 0})
+        self.assertEqual(r.status_code, 200, r.text[:200])
+        self.assertFalse(r.json()["on"])
+
     def test_every_registered_route_was_exercised(self):
         """Nothing may be registered that this file never calls.
 
@@ -128,7 +138,7 @@ class TestEveryRouteIsCallable(unittest.TestCase):
             "/v1/health", "/v1/stats", "/v1/sources", "/v1/zone", "/v1/gallery",
             "/v1/sources/{name}/frame", "/v1/sources/{name}/stream", "/v1/sources/{name}/video",
             "/v1/analyze", "/v1/detect", "/v1/embed", "/v1/metrics", "/v1/metrics/frame",
-            "/v1/sources/{name}/analyze",
+            "/v1/sources/{name}/analyze", "/v1/padcap",
         }
         missing = set(spec) - called
         self.assertFalse(missing, "routes with no call in this test: %s" % sorted(missing))

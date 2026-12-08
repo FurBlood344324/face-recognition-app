@@ -77,7 +77,7 @@ class TestRouteSurface(unittest.TestCase):
 
     EXPECTED = {
         "/v1/analyze", "/v1/detect", "/v1/embed", "/v1/health", "/v1/stats",
-        "/v1/gallery", "/v1/zone", "/v1/metrics", "/v1/metrics/frame",
+        "/v1/gallery", "/v1/zone", "/v1/metrics", "/v1/metrics/frame", "/v1/padcap",
         "/v1/sources", "/v1/sources/{name}/frame", "/v1/sources/{name}/analyze",
         "/v1/sources/{name}/stream", "/v1/sources/{name}/video",
     }

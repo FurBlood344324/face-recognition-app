@@ -421,6 +421,26 @@ def metrics_add(row: dict = Body(...)):
     return {"ok": True, "day": time.strftime("%Y-%m-%d")}
 
 
+@app.get("/v1/padcap")
+def padcap_status():
+    """lossless PAD crop capture state (padcap.py, log 0410)"""
+    import padcap
+    return padcap.status()
+
+
+@app.post("/v1/padcap")
+def padcap_set(body: dict = Body(...)):
+    """{"minutes": N}: capture the scored face crops as PNG for N minutes (0 = off, max 240)."""
+    import padcap
+    try:
+        m = float(body.get("minutes", 0))
+    except (TypeError, ValueError):
+        raise HTTPException(422, "minutes must be a number")
+    if not m == m or m < 0:
+        raise HTTPException(422, "minutes must be >= 0")
+    return padcap.set_minutes(m)
+
+
 @app.post("/v1/metrics/frame")
 async def metrics_frame(image: UploadFile = File(...), ref: str = Form(""),
                         name: str = Form(""), cam: str = Form("")):
