@@ -379,6 +379,23 @@ if [ "$ON_JETSON" = 1 ]; then
       warn "engine build failed -- the service will retry it on start (ExecStartPre), see its log"
     fi
   fi
+  # A box that already has its engines never reaches build_engines.sh above, so a liveness model that
+  # arrives in a later release (the second model, log 0411) would have no engine. Build exactly the
+  # liveness engines that are missing; they are small (seconds, not the 15 minutes of the pair).
+  TRTEXEC="${TRTEXEC:-/usr/src/tensorrt/bin/trtexec}"
+  for spec in "anti-spoof-mn3.onnx:antispoof_mn3.fp16.engine:--fp16" \
+              "facenox-minifasnetv2se.onnx:antispoof_fx.fp32.engine:"; do
+    onnx="${spec%%:*}"; rest="${spec#*:}"; eng="${rest%%:*}"; flag="${rest#*:}"
+    if [ -f "$PREFIX/current/pad/upstream/$onnx" ] && [ ! -f "$PREFIX/pad/$eng" ] && [ -x "$TRTEXEC" ]; then
+      say "liveness engine $eng is missing: building it now"
+      if runuser -u "$SERVICE_USER" -- "$TRTEXEC" --onnx="$PREFIX/current/pad/upstream/$onnx" \
+           --saveEngine="$PREFIX/pad/$eng" $flag --workspace=1024 >/dev/null 2>&1; then
+        chown "$SERVICE_USER:$SERVICE_USER" "$PREFIX/pad/$eng"
+      else
+        warn "could not build $eng -- liveness runs without it"
+      fi
+    fi
+  done
 else
   say "not a Jetson: the CPU (ONNX) runner needs no engines, skipping"
 fi

@@ -76,7 +76,7 @@ ssh <ssh-host> 'cd ~/face-recognition-app && umask 077 && cp sources.example.jso
 ```
 
 `GET /v1/sources` returns names and status only. `FRA_SOURCES` points elsewhere;
-`FRA_DECODER=gst` switches capture to the NVDEC pipeline, `FRA_DS_SIZE` (default `640x360`)
+`FRA_DECODER=gst` switches capture to the NVDEC pipeline, `FRA_DS_SIZE` (code default `640x360`, `config.example.json` ships `1280x720` since log 0411: at 640x360 the face reaches PAD as ~17x24 px)
 sets where it scales.
 
 ## 7. Pre-flight check

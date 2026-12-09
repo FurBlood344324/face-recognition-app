@@ -24,7 +24,7 @@
     "pad_enabled": true,
     "pad_threshold": 0.5,
     "det_wide": true,
-    "ds_size": "640x360"
+    "ds_size": "1280x720"
   },
   "security": {
     "_comment": "sources.json (camera credentials) and gallery.json (biometric templates) stay 0600 on this box",
