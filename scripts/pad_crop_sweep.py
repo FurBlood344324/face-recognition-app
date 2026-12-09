@@ -130,6 +130,29 @@ def windows(rows, pads):
     return ok, n
 
 
+def windows_min(rows, p1, p2):
+    """window-level fusion: a window passes only when the median of EACH model passes (not the median of the
+    per-frame min). Same 5 s windows as windows(); frames where either model gave None are dropped."""
+    by = collections.defaultdict(list)
+    for r, a_, b_ in zip(rows, p1, p2):
+        if a_ is not None and b_ is not None:
+            by[r["cam"]].append((r["ts"] * 1000.0 if r["ts"] < 1e11 else r["ts"], a_, b_))
+    ok = n = 0
+    for seq in by.values():
+        seq.sort()
+        i = 0
+        while i < len(seq):
+            j = i
+            while j < len(seq) and seq[j][0] - seq[i][0] < WIN_MS:
+                j += 1
+            if seq[j - 1][0] - seq[i][0] >= WIN_MS * 0.8:
+                n += 1
+                ok += (statistics.median(x[1] for x in seq[i:j]) >= THR
+                       and statistics.median(x[2] for x in seq[i:j]) >= THR)
+            i = j
+    return ok, n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("day_dir", nargs="+")
@@ -139,7 +162,11 @@ def main():
     ap.add_argument("--second", help="ikinci PAD .onnx (facenox); verilirse tek başına ve min() birleşimi de raporlanır")
     ap.add_argument("--since", type=float, default=0.0, help="bu ts (saniye) öncesi satırları atla: servis yeniden başlayınca dosya adları (cam_fid_i) çakışabilir")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--no-chroma", action="store_true", help="switch the colourless-crop gate off (pad.MIN_CHROMA=0): shows what the models alone do in the dark rows")
     a = ap.parse_args()
+    if a.no_chroma:
+        import pad as _pad
+        _pad.MIN_CHROMA = 0.0
     extra = dict(x.split("=", 1) for x in a.label)
     pad = PadRunner(a.model)
     fx = FacenoxRunner(a.second) if a.second else None
@@ -178,7 +205,7 @@ def main():
                 if v else "-")
 
     for name, fn in transforms(rng):
-        cells, cells_fx, cells_min = [], [], []
+        cells, cells_fx, cells_min, cells_wmin = [], [], [], []
         for lab in labs:
             rows = [r for r, _ in data[lab]]
             ims = [fn(img) for _, img in data[lab]]
@@ -189,10 +216,15 @@ def main():
                 cells_fx.append(cell(rows, p2))
                 cells_min.append(cell(rows, [None if (a_ is None or b_ is None) else min(a_, b_)
                                              for a_, b_ in zip(pads, p2)]))
+                v = [min(a_, b_) for a_, b_ in zip(pads, p2) if a_ is not None and b_ is not None]
+                ok, n = windows_min(rows, pads, p2)
+                cells_wmin.append("%.3f · %3.0f%% · %d/%d" % (statistics.median(v), 100 * sum(x >= THR for x in v) / len(v), ok, n)
+                                  if v else "-")
         print("%s | %s" % (name, " | ".join(cells)))
         if fx:
             print("  facenox | %s" % " | ".join(cells_fx))
             print("  min(MN3,fx) | %s" % " | ".join(cells_min))
+            print("  min(medyanlar) | %s" % " | ".join(cells_wmin))
 
 if __name__ == "__main__":
     main()

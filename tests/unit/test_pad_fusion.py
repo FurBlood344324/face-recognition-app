@@ -33,4 +33,13 @@ r.second = None
 assert pad.PadRunner.second is None
 img[...] = 128                                                           # colourless scene (IR)
 assert r.score(img, box) == 0.0, "a colourless crop is rejected before any model runs"
+class Boom:
+    def score(self, img, bbox):
+        raise RuntimeError("engine gone")
+
+
+img[...] = (90, 110, 150)
+r.second = Boom()
+assert r.score(img, box) is None, "a broken second model must fail closed, not fall back to MN3 alone"
+r.second = None
 print("test_pad_fusion ok: min fusion, None stays None, IR crop fails closed")

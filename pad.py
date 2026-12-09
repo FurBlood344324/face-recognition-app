@@ -129,6 +129,7 @@ class PadRunner:
             self.run = (lambda x, s=self.run: s.run(None, {s.get_inputs()[0].name: x}))
 
     second = None   # optional FacenoxRunner, set by the app when its engine is present
+    _second_warned = False
 
     def score(self, img_bgr, bbox):
         """-> p_live in [0,1], or None when the crop is unusable (never guesses, never throws).
@@ -155,6 +156,11 @@ class PadRunner:
         if self.second is not None:
             try:
                 p = fuse([p, self.second.score(img_bgr, bbox)])
-            except Exception:   # a failing second model must not take the door's liveness down
-                pass
+            except Exception as e:
+                # fail closed: falling back to MN3 alone would silently drop the fusion (MN3 alone lets
+                # phone frames through, log 0411); None makes the door deny `no_liveness` and say so
+                if not self._second_warned:
+                    self._second_warned = True
+                    print("pad: second model failed, scoring None (fail closed):", repr(e), flush=True)
+                return None
         return p
