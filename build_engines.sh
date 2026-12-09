@@ -53,6 +53,15 @@ else
   echo "note: $PAD_ONNX missing; liveness engine skipped"
 fi
 
+# Second liveness model (log 0411): facenox MiniFASNetV2-SE, fused with MN3 by min(). fp32 on purpose:
+# it is tiny, and it is the precision it was checked in. Optional like the first one.
+FX_ONNX=pad/upstream/facenox-minifasnetv2se.onnx
+if [ -f "$FX_ONNX" ]; then
+  "$TRTEXEC" --onnx="$FX_ONNX" --saveEngine="$PAD_ENGINE_DIR/antispoof_fx.fp32.engine" \
+    --workspace=1024 > "$PAD_ENGINE_DIR/antispoof_fx.fp32.log" 2>&1
+  echo "pad2 -> $PAD_ENGINE_DIR/antispoof_fx.fp32.engine"
+fi
+
 # What these engines are bound to. An engine is only valid on the same GPU and the same
 # TensorRT build, so the appliance records both and the installer refuses a mismatch.
 {

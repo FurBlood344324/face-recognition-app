@@ -102,6 +102,12 @@ async def lifespan(app: FastAPI):
             try:
                 from pad import PadRunner
                 STATE["pad"] = PadRunner(str(pad_path))
+                # second liveness model (log 0411): optional, the lowest of the two scores decides
+                fx_path = pad_path.parent / "antispoof_fx.fp32.engine"
+                if fx_path.is_file() and cfgmod.cfg("FRA_PAD_SECOND", "pad_second", True, cast=bool):
+                    from pad import FacenoxRunner
+                    STATE["pad"].second = FacenoxRunner(str(fx_path))
+                    print("pad: second model loaded:", fx_path.name, flush=True)
             except Exception as e:  # never block the door on the liveness model
                 print("pad disabled (load failed):", e, flush=True)
     yield

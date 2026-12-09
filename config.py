@@ -67,6 +67,7 @@ _SECTION = {
     "pad": "recognition",
     "pad_enabled": "recognition",
     "pad_threshold": "recognition",
+    "pad_second": "recognition",
     "threshold": "recognition",
     "ds_size": "recognition",
     "origins": "security",
