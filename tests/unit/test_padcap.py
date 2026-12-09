@@ -35,11 +35,18 @@ with tempfile.TemporaryDirectory() as td:
     assert padcap.maybe_save(frame, faces, "cam1", 7, 1, root=root, now=T) == 1          # pad=None face skipped
     assert padcap.maybe_save(frame, faces, "cam1", 8, 1, root=root, now=T + 0.01) == 0   # rate cap
     assert padcap.maybe_save(frame, faces, "cam2", 8, 1, root=root, now=T + 0.01) == 1   # cap is per camera
+    # a restart resets the frame ids: the same (cam, fid) must not overwrite the earlier crop
+    first_run = padcap._RUN
+    padcap._RUN = first_run + "x"
+    assert padcap.maybe_save(frame, faces, "cam1", 7, 1, root=root, now=T + 0.5) == 1
+    padcap._RUN = first_run
+    names = [json.loads(line)["file"] for line in open(next(root.iterdir()) / "index.jsonl")]
+    assert len(names) == len(set(names)) == 3 and all((next(root.iterdir()) / n).exists() for n in names), names
     assert padcap.maybe_save(frame, faces, "cam1", 9, 1, root=root, now=T + 61) == 0     # timed off
     day = next(root.iterdir())
     assert oct(day.stat().st_mode & 0o777) == "0o700"
     rows = [json.loads(line) for line in open(day / "index.jsonl")]
-    assert [(r["cam"], r["fid"], r["i"]) for r in rows] == [("cam1", 7, 0), ("cam2", 8, 0)]
+    assert [(r["cam"], r["fid"], r["i"]) for r in rows] == [("cam1", 7, 0), ("cam2", 8, 0), ("cam1", 7, 0)]
     png = day / rows[0]["file"]
     assert oct(png.stat().st_mode & 0o777) == "0o600"
     back = cv2.imread(str(png))
