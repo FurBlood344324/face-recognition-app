@@ -7,7 +7,7 @@ replay (low light, compression sweep) needs the RAW decoded frame, and only the 
 
 Off by default and timed: POST /v1/padcap {"minutes": N} turns it on for N minutes (max 240),
 0 turns it off; a restart is always off. While on, each analysed camera frame with a scored face
-is saved (rate-capped per camera) as metrics/pad/GÜN/<cam>_<fid>_<i>.png - the face box plus a
+is saved (rate-capped per camera) as metrics/pad/GÜN/<cam>_<run>_<fid>_<i>.png - the face box plus a
 50% margin each side, so a darkening or a JPEG sweep can be applied around the face - and one row
 per crop goes to metrics/pad/GÜN/index.jsonl: {cam, fid, ts, i, box (the PAD box inside the crop),
 pad}. The vote row's (cam, fid) joins it to the door decision. These are identity images: 0o600,
@@ -27,6 +27,9 @@ MAX_FPS = 8.0           # per camera; the door window is 5 s, so ~40 crops a vis
 DAY_BUDGET_B = 1_500_000_000
 
 _LOCK = threading.Lock()
+# frame ids restart at 0 with every service start: the start time keeps a restart on the same day from
+# overwriting that day's earlier crops (it happened once, 146 files, log 0411)
+_RUN = "%x" % int(time.time())
 _S = {"until": 0.0, "last": {}, "day": "", "bytes": 0, "saved": 0, "skipped_budget": 0}
 
 
@@ -92,7 +95,7 @@ def maybe_save(frame, faces, cam, fid, ts, root=None, now=None):
             ok, png = cv2.imencode(".png", frame[cy1:cy2, cx1:cx2], [cv2.IMWRITE_PNG_COMPRESSION, 1])
             if not ok:
                 continue
-            name = "%s_%d_%d.png" % ("".join(c for c in str(cam) if c.isalnum() or c in "-_")[:32], int(fid), i)
+            name = "%s_%s_%d_%d.png" % ("".join(c for c in str(cam) if c.isalnum() or c in "-_")[:32], _RUN, int(fid), i)
             blobs.append((name, png.tobytes()))
             rows.append({"cam": cam, "fid": int(fid), "ts": ts, "i": i, "file": name, "box": inner,
                          "crop": [cx1, cy1, cx2, cy2], "frame": [w, h], "pad": f["pad"]})
